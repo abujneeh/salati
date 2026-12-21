@@ -54,12 +54,19 @@ class Integration(WindowTest):
                 win=self.c.windows[h]
                 self.assertTrue(win.winfo_ismapped())
                 r=tb.bounds(tb.user.GetParent(win.winfo_id()))
-                self.assertTrue(tb.covers(work,r),(work,r))
-                self.assertEqual(r[:2],tb.position(work,bar,left,r[2]-r[0],r[3]-r[1]))
+                self.assertTrue(tb.covers(work,r) or tb.covers(bar,r),(work,bar,r))
+                self.assertEqual(r[:2],tb.anchor((h,screen,work,bar,left),r[2]-r[0],r[3]-r[1]))
             win.label.event_generate("<Button-1>")
             self.root.update()
-            self.assertEqual(len(self.c.popup.winfo_children()),11)
-            self.c.dismiss()
+            panel=self.c.popup
+            cv=panel.canvas
+            self.assertEqual(len(cv.find_withtag("prayer")),5)
+            self.assertEqual(len(cv.find_withtag("clock")),5)
+            self.assertEqual(cv.itemcget("Maghrib","fill"),tb.palette()[2])
+            self.assertTrue(tb.covers(work,tb.bounds(tb.user.GetParent(panel.winfo_id()))))
+            win.label.event_generate("<Button-1>")
+            self.root.update()
+            self.assertIsNone(self.c.popup)
             a.flag_boxes["remaining"].invoke()
             self.assertEqual(self.c.text,"المغرب")
             a.flag_boxes["counter"].invoke()
@@ -72,6 +79,17 @@ class Integration(WindowTest):
             self.assertNotIn(h,self.c.windows)
             a.flag_boxes["hide_full"].invoke()
             self.assertIn(h,self.c.windows)
+
+    def test_gap(self):
+        bar=(0,900,1600,948)
+        left=(0,900,250,948)
+        right=(1300,900,1600,948)
+        tasks=(500,900,1100,948)
+        self.assertEqual(tb.slot(bar,left,tasks,True,170,32),(256,908))
+        self.assertEqual(tb.slot(bar,right,tasks,False,170,32),(1124,908))
+        for task in (None,(250,900,1200,948),(360,900,1290,948)):
+            self.assertIsNone(tb.slot(bar,left,task,True,170,32))
+        self.assertIsNone(tb.slot(bar,left,tasks,True,170,50))
 
     def test_edges(self):
         for bar in [(0,0,800,40),(0,560,800,600),(0,0,40,600),(760,0,800,600)]:

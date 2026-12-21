@@ -1627,7 +1627,7 @@ class PrayerDesk:
 
 
     def counter_rows(self):
-        return [(self.display_prayer_name(k,n),format_clock(self.timings[k],self.language.get()))
+        return [(k,self.display_prayer_name(k,n),format_clock(self.timings[k],self.language.get()))
                 for k,n in PRAYERS if k in self.timings]
 
     def next_prayer(self):

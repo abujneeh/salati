@@ -1,8 +1,8 @@
 ﻿[Setup]
 AppId=PrayerDesk.Local
 AppName=صلاتي
-AppVersion=1.5.0
-VersionInfoVersion=1.5.0.0
+AppVersion=1.5.1
+VersionInfoVersion=1.5.1.0
 SetupIconFile=Salati.ico
 DefaultDirName={localappdata}\Programs\Salati
 PrivilegesRequired=lowest

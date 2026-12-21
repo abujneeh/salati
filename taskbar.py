@@ -64,6 +64,60 @@ def position(work,bar,left,width,height):
         py=b-height-5
     return max(l,min(px,r-width)),max(t,min(py,b-height))
 
+def slot(bar, tray, tasks, left, width, height):
+    """Use only an observed gap between the notification and task button areas."""
+    l,t,r,b=bar
+    if not tray or not tasks or b-t>=r-l or height+2>b-t:
+        return None
+    if any(not (l<=box[0]<box[2]<=r and box[1]<b and box[3]>t) for box in (tray,tasks)):
+        return None
+    start,end=(tray[2],tasks[0]) if left else (tasks[2],tray[0])
+    if end-start<width+12:
+        return None
+    return (start+6 if left else end-width-6, t+(b-t-height)//2)
+
+
+def anchor(info,width,height):
+    h,screen,work,bar,left=info
+    tray=user.FindWindowExW(h,None,"TrayNotifyWnd",None)
+    tasks=user.FindWindowExW(h,None,"ReBarWindow32",None)
+    if tray and tasks and covers(screen,bar) and user.IsWindowVisible(w.HWND(tray)) and user.IsWindowVisible(w.HWND(tasks)):
+        xy=slot(bar,bounds(tray),bounds(tasks),left,width,height)
+        if xy:
+            return xy
+    return position(work,bar,left,width,height)
+
+
+def flyout_position(info,button,width,height):
+    _,_,work,bar,left=info
+    l,t,r,b=work
+    x,y=position(work,bar,left,width,height)
+    if bar[2]-bar[0]>bar[3]-bar[1]:
+        x=button[0] if left else button[2]-width
+        y=button[3]+8 if bar[1]+bar[3]<t+b else button[1]-height-8
+    else:
+        x=button[2]+8 if bar[0]+bar[2]<l+r else button[0]-width-8
+        y=button[3]-height
+    return max(l+4,min(x,r-width-4)),max(t+4,min(y,b-height-4))
+
+
+gdi=c.WinDLL("gdi32")
+gdi.CreateRoundRectRgn.restype=w.HANDLE
+gdi.DeleteObject.argtypes=[w.HANDLE]
+user.SetWindowRgn.argtypes=[w.HWND,w.HANDLE,w.BOOL]
+user.WindowFromPoint.argtypes=[w.POINT]
+user.WindowFromPoint.restype=w.HWND
+user.GetAncestor.argtypes=[w.HWND,w.UINT]
+user.GetAncestor.restype=w.HWND
+
+
+def rounded_window(hwnd,width,height,radius):
+    region=gdi.CreateRoundRectRgn(0,0,width+1,height+1,radius*2,radius*2)
+    # Ownership transfers to Windows only on success.
+    if region and not user.SetWindowRgn(hwnd,region,True):
+        gdi.DeleteObject(region)
+
+
 def palette():
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
@@ -93,6 +147,7 @@ class Counter:
         if self.popup:
             self.popup.destroy()
             self.popup=None
+            self.paint_button(self.open_bar)
 
     def stop(self):
         self.dismiss()
@@ -130,6 +185,9 @@ class Counter:
                 return
             code,name,target=item
             mins=max(1,math.ceil((target.timestamp()-now.timestamp())/60))
+            if self.popup and self.next_code!=code:
+                self.dismiss()
+            self.next_code=code
             self.text=caption(name,mins,ar,prefs["remaining"])
             self.key=key
         front=foreground() if prefs["hide_full"] else None
@@ -146,9 +204,11 @@ class Counter:
                 win.overrideredirect(True)
                 win.attributes("-toolwindow",True)
                 win.attributes("-topmost",True)
-                win.label=tk.Label(win,font=("Segoe UI",10,"bold"),padx=11,pady=4,cursor="hand2")
+                win.label=tk.Label(win,font=("Segoe UI",10,"bold"),padx=12,pady=7,cursor="hand2")
                 win.label.pack(fill="both",expand=True)
                 win.label.bind("<Button-1>",lambda e,k=h:self.show(k))
+                win.label.bind("<Enter>",lambda e,k=h:self.paint_button(k,True))
+                win.label.bind("<Leave>",lambda e,k=h:self.paint_button(k))
                 win.last=None
                 self.windows[h]=win
             win=self.windows[h]
@@ -157,18 +217,41 @@ class Counter:
                 if win.last and win.last[:2]!=state[:2]:
                     self.dismiss()
                 win.label.configure(text="☾  "+self.text,bg=colors[0],fg=colors[1],
-                                    highlightthickness=1,highlightbackground=colors[2])
-                self.place(win,info)
+                                    highlightthickness=0,bd=0)
+                win.label.update_idletasks()
+                win.size=(win.label.winfo_reqwidth(),win.label.winfo_reqheight())
                 win.last=state
+                self.paint_button(h)
+            xy=anchor(info,*win.size)
+            if getattr(win,"placed",None)!=(xy,win.size):
+                if self.popup and self.open_bar==h:
+                    self.dismiss()
+                self.place(win,xy,win.size,8)
+                win.placed=(xy,win.size)
+            else:
+                # Explorer can raise its topmost taskbar after a tray interaction.
+                point=w.POINT(xy[0]+win.size[0]//2,xy[1]+win.size[1]//2)
+                if user.GetAncestor(user.WindowFromPoint(point),2)==h:
+                    user.SetWindowPos(user.GetParent(win.winfo_id()),-1,0,0,0,0,0x13)
         for h in set(self.windows)-active:
-            self.dismiss()
+            if self.popup and self.open_bar==h:
+                self.dismiss()
             self.windows.pop(h).destroy()
 
-    def place(self,win,info):
-        win.update_idletasks()
-        width,height=win.winfo_reqwidth(),win.winfo_reqheight()
-        x,y=position(*info[2:],width,height)
+    def paint_button(self,h,hover=False):
+        win=self.windows.get(h)
+        if not win or not win.last:
+            return
+        bg,fg,accent=win.last[1]
+        selected=self.popup is not None and self.open_bar==h
+        tint="#d1eee8" if bg=="#f4f6fa" else "#174543"
+        win.label.configure(bg=tint if hover or selected else bg,fg=accent if selected else fg)
+
+    def place(self,win,xy,size,radius):
+        width,height=size
+        x,y=xy
         win.geometry(f"{width}x{height}+{x}+{y}")
+        win.update_idletasks()
         if win.state()=="withdrawn":
             if hasattr(win,"label"):
                 handle=w.HWND(user.GetParent(win.winfo_id()))
@@ -178,28 +261,64 @@ class Counter:
         win.update_idletasks()
         hwnd=user.GetParent(win.winfo_id())
         user.SetWindowPos(hwnd,-1,x,y,width,height,0x10)
+        rounded_window(hwnd,width,height,radius)
 
     def show(self,h):
         if self.popup:
+            previous=self.open_bar
             self.dismiss()
+            if previous==h:
+                return
+        win=self.windows.get(h)
+        if not win or not self.app.timings:
             return
-        if h not in self.windows:
-            return
-        a=self.app
-        info,(bg,fg,accent),_=self.windows[h].last
-        p=self.popup=tk.Toplevel(a.root,bg=bg,highlightthickness=1,highlightbackground=accent)
+        info,(bg,fg,accent),_=win.last
+        self.open_bar=h
+        p=self.popup=tk.Toplevel(self.app.root,bg=bg)
         p.withdraw()
         p.overrideredirect(True)
+        p.attributes("-toolwindow",True)
         p.attributes("-topmost",True)
-        ar=a.language.get()=="ar"
-        tk.Label(p,text="مواقيت اليوم" if ar else "Today's prayers",bg=bg,fg=accent,
-                 font=("Segoe UI",11,"bold"),pady=8).grid(row=0,column=0,columnspan=2)
-        for i,(name,clock) in enumerate(a.counter_rows(),1):
-            for col,value in enumerate((clock,name) if ar else (name,clock)):
-                tk.Label(p,text=value,bg=bg,fg=fg,font=("Segoe UI",10),padx=16,pady=5).grid(row=i,column=col,sticky="e" if col else "w")
+        self.paint_button(h)
+        ar=self.app.language.get()=="ar"
+        scale=max(.85,self.app.root.winfo_fpixels("1i")/96)
+        def px(n):
+            return round(scale*n)
+        width,height=px(278),px(260)
+        cv=tk.Canvas(p,width=width,height=height,bg=bg,bd=0,highlightthickness=0)
+        cv.pack()
+        border="#c8d1d6" if bg=="#f4f6fa" else "#48555d"
+        tint="#d1eee8" if bg=="#f4f6fa" else "#194340"
+        cv.create_text(px(259 if ar else 19),px(25),anchor="e" if ar else "w",
+                       text="مواقيت اليوم" if ar else "Today's prayers",fill=fg,
+                       font=("Segoe UI",-px(17),"bold"))
+        cv.create_line(px(17),px(49),px(261),px(49),fill=border)
+        for i,(code,name,clock) in enumerate(self.app.counter_rows()):
+            y=px(76+39*i)
+            active=code==self.next_code
+            color=accent if active else fg
+            if active:
+                cv.create_line(px(26),y,px(252),y,fill=tint,width=px(35),capstyle=tk.ROUND)
+            face=("Segoe UI",-px(15),"bold" if active else "normal")
+            cv.create_text(px(226 if ar else 52),y,anchor="e" if ar else "w",
+                           text=name,fill=color,font=face,tags=("prayer",code))
+            cv.create_text(px(23 if ar else 255),y,anchor="w" if ar else "e",
+                           text=clock,fill=color,font=face,tags=("clock",code))
+            x=px(249 if ar else 29)
+            moon=i in (0,3,4)
+            r=px(8 if moon else 5)
+            cv.create_oval(x-r,y-r,x+r,y+r,outline=color,width=px(2),fill=color if moon else "")
+            if moon:
+                cv.create_oval(x-r+px(4),y-r-px(3),x+r+px(4),y+r-px(3),
+                               fill=tint if active else bg,outline="")
+            else:
+                for n in range(8):
+                    dx,dy=math.cos(n*math.pi/4),math.sin(n*math.pi/4)
+                    cv.create_line(x+dx*px(8),y+dy*px(8),x+dx*px(11),y+dy*px(11),
+                                   fill=color,width=px(2))
+        p.canvas=cv
         p.bind("<Escape>",lambda e:self.dismiss())
-        p.bind("<Button-1>",lambda e:self.dismiss())
-        self.place(p,info)
+        button=bounds(user.GetParent(win.winfo_id()))
+        self.place(p,flyout_position(info,button,width,height),(width,height),px(13))
         p.focus_force()
         p.bind("<FocusOut>",lambda e:self.dismiss() if self.popup is p else None)
-

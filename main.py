@@ -14,6 +14,7 @@ from pathlib import Path
 from tkinter import END, BOTH, LEFT, RIGHT, TOP, X, Y, BooleanVar, StringVar, Tk, Toplevel, Canvas, Frame, Label, Button, Entry, Checkbutton, messagebox
 from tkinter import TclError, ttk
 from zoneinfo import ZoneInfo
+import auto_location
 import adhkar
 import home_view
 import salati_windows as desktop
@@ -279,6 +280,10 @@ def fetch_day(endpoint, params, day):
                 raise
 
 
+def first_launch():
+    return not SETTINGS_FILE.exists()
+
+
 def load_settings() -> dict:
     defaults = {
         "city": "Riyadh",
@@ -358,6 +363,14 @@ class PrayerDesk:
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
         self.settings = load_settings()
+        self.locating=False
+        self.loc_seq=0
+        self.loc_error=False
+        self.zone_check=0
+        if first_launch():
+            self.settings.update(city="", country="",auto_location=True)
+        self.auto_place=BooleanVar(value=self.settings.get("auto_location",False))
+        self.ip_place=BooleanVar(value=self.settings.get("ip_location",False))
         self.closing = False
         self.tomorrow = None
         self.flags = {k:BooleanVar(value=self.settings[k]) for k in ("counter","remaining","hide_full")}
@@ -406,7 +419,11 @@ class PrayerDesk:
         self.settings["method"] = self.method_key()
         self.committed = deepcopy(self.settings)
         self.apply_language()
-        self.fetch_today()
+        if self.auto_place.get():
+            self.status.set("جارٍ تحديد المدينة…" if self.language.get()=="ar" else "Locating your city…")
+            self.root.after(180, lambda: self.find_location() if self.auto_place.get() and not self.loc_seq else None)
+        else:
+            self.fetch_today()
         if not start_hidden:
             self.root.after(120, lambda: self.root.state("zoomed") if self.root.state()=="normal" else None)
         self.root.after(1000, self.tick)
@@ -539,9 +556,22 @@ class PrayerDesk:
         self.settings_heading.pack(fill=X, padx=22, pady=(22, 14))
         self.open_cards = getattr(self, "open_cards", set())
         self.cards = {}
-        location_card = self._settings_card(right,"location","الموقع وطريقة الحساب","Location & calculation")
-        self.location_section = Label(location_card, text="", bg=self.colors["panel2"], fg=self.colors["accent2"], font=self._font(11, True), anchor="e")
-        self.location_section.pack(fill=X, padx=18, pady=(14, 8))
+        auto_card = self._settings_card(right,"auto_location","الموقع التلقائي وتوقيت الجهاز","Automatic location & PC time")
+        self.location_section = Label(auto_card, text="", bg=self.colors["panel2"], fg=self.colors["accent2"], font=self._font(11, True), anchor="e")
+        locbar=Frame(auto_card,bg=c["panel2"])
+        locbar.pack(fill=X,padx=16,pady=(10,0))
+        style=dict(bg=c["panel2"],fg=c["text"],activebackground=c["panel2"],activeforeground=c["accent2"],selectcolor=c["panel"],cursor="hand2",font=self._font(10))
+        self.loc_toggle=Checkbutton(locbar,variable=self.auto_place,command=self.location_switch,**style)
+        self.loc_toggle.pack(side=RIGHT)
+        self.loc_retry=Button(locbar,command=self.find_location,bg=c["accent2"],fg=c["panel"],font=self._font(10,True),relief="flat",cursor="hand2",padx=10)
+        self.loc_retry.pack(side=LEFT)
+        self.loc_ip=Checkbutton(auto_card,variable=self.ip_place,command=self.location_ip,**style)
+        self.loc_ip.pack(fill=X,padx=16,anchor="e")
+        self.location_section.config(wraplength=355,font=self._font(10))
+        self.location_section.pack(fill=X, padx=18, pady=(4, 8))
+        location_card = self._settings_card(right,"location","الاختيار اليدوي وطريقة الحساب","Manual location & calculation")
+        self.manual_hint=Label(location_card,bg=c["panel2"],fg=c["accent2"],font=self._font(10),wraplength=355)
+        self.manual_hint.pack(fill=X,padx=18,pady=(8,2))
         Label(location_card, text="GeoNames · CC BY 4.0   /   AlAdhan", bg=c["panel2"], fg=c["muted"], font=self._font(8)).pack(side="bottom", pady=4)
         location_form = Frame(location_card, bg=self.colors["panel2"])
         location_form.pack(fill=BOTH, expand=True, padx=18, pady=(0, 8))
@@ -1240,6 +1270,9 @@ class PrayerDesk:
             location=COUNTRY_BY_API.get(location,location)
             town=directory(COUNTRY_OPTIONS.get(location,{}).get("code"))[1].get(town,[town])[0]
         place=town+("، " if rtl else ", ")+location
+        if not town:place="تحديد الموقع" if rtl else "Location"
+        elif self.settings.get("auto_location") and self.settings.get("location_source")=="ip":
+            place=town+(" · تقديري" if rtl else " · Approx.")
         self.subtitle_label.config(text=place if len(place)<31 else town[:28],compound=RIGHT if rtl else LEFT)
         self.nav_button.configure(compound=RIGHT if rtl else LEFT)
         self.mark.place(relx=1 if rtl else 0,rely=.5,anchor="e" if rtl else "w")
@@ -1279,7 +1312,7 @@ class PrayerDesk:
         self.next_heading.config(text=t["next"])
         self.schedule_heading.config(text=t["schedule"])
         self.settings_heading.config(text=t["settings"])
-        self.location_section.config(text=t["settings_location_section"])
+        self.location_labels()
         for key in self.cards:
             self._render_card(key)
         self.note_label.config(text=t["api_note"])
@@ -1387,6 +1420,118 @@ class PrayerDesk:
         self.draw_schedule()
         self.update_next()
 
+    def location_labels(self):
+        ar=self.language.get()=="ar"
+        self.loc_toggle.config(text="الموقع وتوقيت الجهاز تلقائيًا" if ar else "Automatic location and PC time")
+        self.loc_ip.config(text="تقدير المدينة عبر ipwho.is عند الحاجة" if ar else "Allow IP estimate via ipwho.is",anchor="e" if ar else "w")
+        self.loc_retry.config(text=("تحديد الآن" if ar else "Detect now"),state="disabled" if self.locating else "normal")
+        hint=TEXT[self.language.get()]["settings_location_section"]
+        text="التحديد التلقائي متوقف" if ar else "Automatic location is off"
+        if self.locating:
+            text="جارٍ تحديد موقع الجهاز…" if ar else "Detecting your location…"
+        elif self.loc_error:
+            hint=text="تعذّر التحديد. فعّل موقع ويندوز أو اختر مدينتك يدويًا." if ar else "Enable Windows location or select your city manually."
+        elif self.auto_place.get() and self.settings.get("city"):
+            country=self.settings.get("country","")
+            town=self.settings["city"]
+            if ar:
+                country=COUNTRY_BY_API.get(country,country)
+                town=directory(COUNTRY_OPTIONS.get(country,{}).get("code"))[1].get(town,[town])[0]
+            src=("موقع ويندوز" if ar else "Windows location") if self.settings.get("location_source")=="windows" else ("تقدير عبر الإنترنت" if ar else "IP estimate")
+            text=town+("، " if ar else ", ")+country+"  ·  "+src
+        self.manual_hint.config(text=hint,anchor="e" if ar else "w")
+        offset=datetime.now().astimezone().strftime("%z")
+        clock=offset[0]+str(int(offset[1:3]))+(":"+offset[3:5] if offset[3:5]!="00" else "")
+        text+="\n"+("توقيت الجهاز  " if ar else "PC time zone  ")+"UTC"+clock
+        self.location_section.config(text=text)
+        self.loc_ip.config(state="normal" if not self.locating else "disabled")
+        if self.auto_place.get() and not self.loc_error:
+            self.zone_label.pack_forget()
+            self.zone_box.pack_forget()
+
+    def location_ip(self):
+        if self.ip_place.get() and not self.ask_ip():
+            self.ip_place.set(False)
+            return
+        self.persist_fields(ip_location=self.ip_place.get())
+        if self.auto_place.get() or self.locating:self.find_location()
+
+    def ask_ip(self):
+        ar=self.language.get()=="ar"
+        return messagebox.askyesno("صلاتي" if ar else "Salati",
+            "تعذّر تحديد موقع ويندوز. هل تسمح بتقدير المدينة عبر ipwho.is؟ ستطّلع الخدمة على عنوان الإنترنت العام وقد تخطئ مع VPN. يمكنك إلغاء الإذن من الإعدادات." if ar else
+            "Allow ipwho.is to estimate your city when Windows location is unavailable? It sees your public IP and VPNs may affect accuracy. You can turn this off in settings.",parent=self.root)
+
+    def location_switch(self):
+        if self.auto_place.get():self.find_location()
+        else:
+            self.loc_seq+=1
+            self.locating=self.loc_error=False
+            self.persist_fields(auto_location=False)
+            self.zone_key=None
+            self.update_zone()
+            self.location_labels()
+            if self.committed.get("city"):self.fetch_today()
+
+    def find_location(self,ip_only=False):
+        if self.closing:return
+        self.loc_seq+=1
+        seq=self.loc_seq
+        self.locating=True
+        self.loc_error=False
+        self.location_labels()
+        allow=self.ip_place.get()
+        initial=(self.country_api(),self.city_api())
+        def work():
+            try:result=auto_location.detect(allow,ip_only)
+            except Exception:result=None
+            if not self.closing:self.root.after(0,lambda:finish(result))
+        def finish(result):
+            if seq!=self.loc_seq or self.closing:return
+            self.locating=False
+            if initial!=(self.country_api(),self.city_api()):
+                self.auto_place.set(False)
+                self.location_labels()
+                return
+            if not result and not allow and "ip_location" not in self.committed and self.root.state()!="withdrawn":
+                approved=self.ask_ip()
+                self.ip_place.set(approved)
+                self.persist_fields(ip_location=approved)
+                if approved:return self.find_location(True)
+            if not result:
+                self.loc_error=True
+                self.auto_place.set(bool(self.committed.get("auto_location")) and bool(self.committed.get("city")))
+                self.location_labels()
+                if self.committed.get("city"):
+                    self.fetch_today()
+                else:
+                    self.status.set("اختر مدينتك من الإعدادات" if self.language.get()=="ar" else "Select a city in settings")
+                    self.show_page("settings")
+                    self._toggle_card("location",True)
+                return
+            result["auto_location"]=True
+            if not self.committed.get("city") and result["country"]!="Saudi Arabia":
+                result["method"]="رابطة العالم الإسلامي"
+                self.method.set(result["method"])
+            try:self.persist_fields(**result)
+            except OSError as e:
+                self.loc_error=True
+                self.location_labels()
+                messagebox.showerror(self.root.title(),str(e))
+                return
+            self.auto_place.set(True)
+            self.country.set(result["country"])
+            self.city.set(result["city"])
+            self.timings,self.date_info={},{}
+            self.previous_times=self.tomorrow=None
+            self.status_key="loading"
+            self.zone_check=time.monotonic()+60
+            self.apply_language()
+            self.draw_schedule()
+            if hasattr(self,"desktop"):self.desktop.counter.refresh()
+            self.fetch_today()
+        threading.Thread(target=work,name="SalatiLocation",daemon=True).start()
+
     def refresh(self):
         if self._interval_value() is None:
             self._toggle_card("adhkar",True)
@@ -1399,7 +1544,12 @@ class PrayerDesk:
         if not self.city_api() or not self.country_api():
             self.status.set(TEXT[self.language.get()]["no_data"])
             return
+        self.loc_seq+=1
+        self.locating=False
         if (self.settings["city"], self.settings["country"]) != (self.city_api(), self.country_api()):
+            self.settings["auto_location"]=False
+            self.auto_place.set(False)
+            self.loc_error=False
             self.last_alerts.clear()
             self.previous_times = None
         self.update_zone()
@@ -1410,8 +1560,8 @@ class PrayerDesk:
         self.settings.update({
             "keep_running": bool(self.keep_running.get()),
             "auto_updates": bool(self.auto_updates.get()),
-            "city": self.city_api() or "Riyadh",
-            "country": self.country_api() or "Saudi Arabia",
+            "city": self.city_api(),
+            "country": self.country_api(),
             "method": self.method_key(),
             "language": self.language.get(),
             "theme": self.theme.get(),
@@ -1448,7 +1598,7 @@ class PrayerDesk:
             self.dhikr_schedule.restart(self.committed)
         if not self.committed["adhkar_enabled"] and self.banner_kind=="adhkar":
             self._close_banner()
-        changed=any(old.get(k)!=self.committed.get(k) for k in ("city","country","method","zones"))
+        changed=any(old.get(k)!=self.committed.get(k) for k in ("city","country","method","zones","auto_location"))
         self.apply_language()
         self.save_hint.configure(text="تم حفظ الإعدادات ✓" if self.language.get()=="ar" else "Settings saved ✓")
         self.root.after(2000, self.reset_save_hint)
@@ -1467,6 +1617,9 @@ class PrayerDesk:
         self.save_hint.configure(text="الرجوع دون حفظ يلغي التعديلات" if self.language.get()=="ar" else "Going back discards unsaved changes")
 
     def fetch_today(self):
+        if not self.committed.get("city") or not self.committed.get("country"):
+            self.fetch_date=self.now_for_location().date()
+            return
         self.fetch_date = self.now_for_location().date()
         self.retry_at = None
         self.loading = True
@@ -1487,6 +1640,8 @@ class PrayerDesk:
                 saved = settings.get("zones", {}).get(key)
                 if saved in REVIEW.get(key, []):
                     zone = saved
+                if settings.get("auto_location"):
+                    zone=auto_location.pc_zone() or zone
                 day = datetime.now(ZoneInfo(zone)).date()
                 endpoint = API_ROOT.replace("timingsByCity", "timings")
                 params.update(latitude=lat, longitude=lon, timezonestring=zone)
@@ -1689,6 +1844,12 @@ class PrayerDesk:
         return f"{TEXT[lang]['remaining']}: " + " and ".join(parts)
 
     def tick(self):
+        if self.committed.get("auto_location") and not self.locating and time.monotonic()>=self.zone_check:
+            self.zone_check=time.monotonic()+60
+            zone=auto_location.pc_zone()
+            if zone and self.committed.get("pc_zone") and zone!=self.committed["pc_zone"]:
+                self.persist_fields(pc_zone=zone)
+                self.find_location()
         today = self.now_for_location().date()
         if not self.loading and (today != self.fetch_date or
                                  (self.retry_at is not None and time.monotonic() >= self.retry_at)):
@@ -1959,6 +2120,11 @@ if __name__ == "__main__":
             app.show_page("settings")
             app._toggle_card("iqama", True)
         root.after(300, open_iqama)
+    elif "--auto-location" in sys.argv:
+        def open_location():
+            app.show_page("settings")
+            app._toggle_card("auto_location",True)
+        root.after(350, open_location)
     elif "--location" in sys.argv:
         root.after(300, lambda: app.show_page("settings"))
     elif "--adhkar" in sys.argv:

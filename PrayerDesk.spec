@@ -1,3 +1,5 @@
+from PyInstaller.utils.hooks import collect_data_files
+projection_data=collect_data_files('winrt',includes=['**/*.pywinrt'])
 # -*- mode: python ; coding: utf-8 -*-
 
 
@@ -5,8 +7,8 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[('Salati.ico','.'),('Salati.png','.'),('places.zip', '.'), ('adhan_audio', 'adhan_audio'), ('prayer_background.png', '.'), ('prayer_day.png', '.'), ('Tajawal-Bold.ttf', '.'), ('OFL.txt', '.')],
-    hiddenimports=['pystray._win32'],
+    datas=projection_data+[('Salati.ico','.'),('Salati.png','.'),('places.zip', '.'), ('adhan_audio', 'adhan_audio'), ('prayer_background.png', '.'), ('prayer_day.png', '.'), ('Tajawal-Bold.ttf', '.'), ('OFL.txt', '.')],
+    hiddenimports=["winrt.windows.foundation","winrt.windows.foundation.collections","winrt.windows.devices.geolocation","winrt.runtime._internals",'pystray._win32'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

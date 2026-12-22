@@ -10,6 +10,7 @@ import main as m
 
 class WindowTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(m, "first_launch", return_value=False))
         folder = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.multiple(m, APP_DIR=folder, SETTINGS_FILE=folder / "test.json", winsound=None))
         self.enterContext(patch.object(m.PrayerDesk, "_fetch_timings", lambda self,*args: None))

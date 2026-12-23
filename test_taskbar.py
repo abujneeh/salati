@@ -1,3 +1,5 @@
+import sys,unittest
+if sys.platform!="win32":raise unittest.SkipTest("Windows only")
 from datetime import datetime,timedelta
 from unittest.mock import patch,Mock
 from urllib.error import HTTPError
@@ -90,6 +92,33 @@ class Integration(WindowTest):
         for task in (None,(250,900,1200,948),(360,900,1290,948)):
             self.assertIsNone(tb.slot(bar,left,task,True,170,32))
         self.assertIsNone(tb.slot(bar,left,tasks,True,170,50))
+
+    def test_corner(self):
+        bar=(0,1392,2560,1440)
+        start=(1700,1392,1744,1440)
+        self.assertEqual(tb.corner(bar,start,153,31),(2399,1400))
+        self.assertEqual(tb.corner(bar,start,153,31,160),(2239,1400))
+        self.assertEqual(tb.corner((-1080,1872,0,1920),(-240,1872,-196,1920),153,31),(-161,1880))
+        for button in (None,(2510,1392,2554,1440),(2380,1392,2424,1440),(3000,1392,3044,1440)):
+            self.assertIsNone(tb.corner(bar,button,153,31))
+        self.assertIsNone(tb.corner(bar,start,153,48))
+        self.assertEqual(tb.corner((0,1392,2560,1440),(1721,1392,1766,1440),153,31),(2399,1400))
+        self.assertIsNone(tb.corner((-1080,1872,0,1920),(-189,1872,-144,1920),153,31))
+
+    def test_right_side(self):
+        bar=(0,900,1600,948)
+        info=(1,(0,0,1600,948),(0,0,1600,900),bar,True)
+        tray,tasks=(0,900,250,948),(500,900,1100,948)
+        found={"Start":(1050,900,1094,948),"TrayNotifyWnd":tray,"ReBarWindow32":tasks}
+        with patch.object(tb,"child",side_effect=lambda h,cls,shown=True:found.get(cls)),patch.object(tb,"widgets_space",return_value=0):
+            x,y=tb.anchor(info,170,32)
+            self.assertEqual((x,y),(1422,908))
+            panel=tb.flyout_position(info,(x,y,x+170,y+32),278,260)
+            self.assertGreater(panel[0],800)
+            found["Start"]=(1550,900,1594,948)
+            self.assertEqual(tb.anchor(info,170,32),(256,908))
+            found.clear()
+            self.assertEqual(tb.anchor(info,170,32),tb.position(info[2],bar,False,170,32))
 
     def test_edges(self):
         for bar in [(0,0,800,40),(0,560,800,600),(0,0,40,600),(760,0,800,600)]:

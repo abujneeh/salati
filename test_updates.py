@@ -1,3 +1,4 @@
+import sys
 import hashlib
 import io
 import json
@@ -106,6 +107,7 @@ class UpdateWindowTest(WindowTest):
             run.assert_not_called()
         self.assertEqual(a.update_button["state"],"normal")
 
+    @unittest.skipUnless(sys.platform=="win32","Windows installer and tray")
     def test_notify_once_and_confirm(self):
         d=self.d
         a=self.app
@@ -129,6 +131,7 @@ class UpdateWindowTest(WindowTest):
             self.assertIn("/SALATIUPDATE=1",spawn.call_args.args[0])
             close.assert_called_once()
 
+    @unittest.skipUnless(sys.platform=="win32","Windows installer and tray")
     def test_background_check_and_approved_install(self):
         a,d=self.app,self.d
         self.root.withdraw()
@@ -148,6 +151,7 @@ class UpdateWindowTest(WindowTest):
             self.assertEqual(Path(spawn.call_args.args[0][0]).read_bytes(),PAYLOAD)
             close.assert_called_once()
 
+    @unittest.skipUnless(sys.platform=="win32","Windows installer and tray")
     def test_tray_exit_during_banner_even_on_cleanup_failure(self):
         from pystray._util import win32
         a=self.app

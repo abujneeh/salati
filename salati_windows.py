@@ -1,67 +1,75 @@
-"""Windows notification area, activation and Microsoft Store lifecycle."""
-import ctypes as ct
-from ctypes import wintypes as wt
+"""Notification area, activation and update lifecycle. Windows services live here."""
 from pathlib import Path
 import os
 import queue, subprocess,sys,threading
-import winreg
 from tkinter import messagebox
-from PIL import Image
+from PIL import Image, ImageTk
 
 import github_updates
 from datetime import datetime
 from urllib.error import HTTPError
 import tkinter as tk
 from tkinter.scrolledtext import ScrolledText
-from taskbar import Counter
 from release_config import VERSION, REPOSITORY
 ASSETS=Path(__file__).resolve().parent
-kernel=ct.WinDLL("kernel32",use_last_error=True)
-kernel.CreateEventW.restype=wt.HANDLE
-kernel.CreateEventW.argtypes=(ct.c_void_p,wt.BOOL,wt.BOOL,wt.LPCWSTR)
-kernel.SetEvent.argtypes=(wt.HANDLE,)
-kernel.CloseHandle.argtypes=(wt.HANDLE,)
-kernel.WaitForSingleObject.argtypes=(wt.HANDLE,wt.DWORD)
-def packaged():
-    size=wt.UINT()
-    return kernel.GetCurrentPackageFullName(ct.byref(size),None)==122
+WINDOWS=sys.platform=="win32"
+if WINDOWS:
+    import ctypes as ct
+    from ctypes import wintypes as wt
+    import winreg
+    from taskbar import Counter
+    kernel=ct.WinDLL("kernel32",use_last_error=True)
+    kernel.CreateEventW.restype=wt.HANDLE
+    kernel.CreateEventW.argtypes=(ct.c_void_p,wt.BOOL,wt.BOOL,wt.LPCWSTR)
+    kernel.SetEvent.argtypes=(wt.HANDLE,)
+    kernel.CloseHandle.argtypes=(wt.HANDLE,)
+    kernel.WaitForSingleObject.argtypes=(wt.HANDLE,wt.DWORD)
+    def packaged():
+        size=wt.UINT()
+        return kernel.GetCurrentPackageFullName(ct.byref(size),None)==122
 
-def instance(*, activate=True):
-    event=kernel.CreateEventW(None,False,False,"Local\\Salati.Activate.v1")
-    if event and ct.get_last_error()==183:
-        if activate:
-            kernel.SetEvent(event)
-        kernel.CloseHandle(event)
-        return None
-    return event or False
+    def instance(*, activate=True):
+        event=kernel.CreateEventW(None,False,False,"Local\\Salati.Activate.v1")
+        if event and ct.get_last_error()==183:
+            if activate:
+                kernel.SetEvent(event)
+            kernel.CloseHandle(event)
+            return None
+        return event or False
 
-STARTUP_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+    STARTUP_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
-def startup_command():
-    # In one-file builds __file__ is temporary. Always target the installed exe.
-    if getattr(sys, "frozen", False):
-        return f'"{sys.executable}" --background'
-    return subprocess.list2cmdline([str(Path(sys.executable).with_name("pythonw.exe")),
-                                    str(ASSETS / "main.py"), "--background"])
+    def startup_command():
+        # In one-file builds __file__ is temporary. Always target the installed exe.
+        if getattr(sys, "frozen", False):
+            return f'"{sys.executable}" --background'
+        return subprocess.list2cmdline([str(Path(sys.executable).with_name("pythonw.exe")),
+                                        str(ASSETS / "main.py"), "--background"])
 
-def startup_value():
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, STARTUP_KEY) as key:
-            return winreg.QueryValueEx(key, "Salati")[0]
-    except FileNotFoundError:
-        return None
+    def startup_value():
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, STARTUP_KEY) as key:
+                return winreg.QueryValueEx(key, "Salati")[0]
+        except FileNotFoundError:
+            return None
 
-def set_startup_value(command):
-    if command is not None and len(command) > 260:
-        raise OSError("The Windows startup command exceeds 260 characters.")
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, STARTUP_KEY, 0, winreg.KEY_SET_VALUE) as key:
-        if command is None:
-            try:
-                winreg.DeleteValue(key, "Salati")
-            except FileNotFoundError:
-                pass
-        else:
-            winreg.SetValueEx(key, "Salati", 0, winreg.REG_SZ, command)
+    def set_startup_value(command):
+        if command is not None and len(command) > 260:
+            raise OSError("The Windows startup command exceeds 260 characters.")
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, STARTUP_KEY, 0, winreg.KEY_SET_VALUE) as key:
+            if command is None:
+                try:
+                    winreg.DeleteValue(key, "Salati")
+                except FileNotFoundError:
+                    pass
+            else:
+                winreg.SetValueEx(key, "Salati", 0, winreg.REG_SZ, command)
+else:
+    from salati_unix import (Counter, DATA, Sound, has_tray, instance, notify, open_page, packaged,
+                             set_startup_value, startup_command, startup_value, work_area)
+MAC=sys.platform=="darwin"
+if not WINDOWS and not MAC:
+    os.environ.setdefault("PYSTRAY_BACKEND","xorg")
 
 class Desktop:
     def __init__(self,app,event):
@@ -81,7 +89,14 @@ class Desktop:
         self.tip=False
         self.q=queue.SimpleQueue()
         self.icon=None
-        self.root.iconbitmap(default=str(ASSETS/'Salati.ico'))
+        if WINDOWS:
+            self.root.iconbitmap(default=str(ASSETS/'Salati.ico'))
+        elif not MAC:
+            self.window_icon=ImageTk.PhotoImage(Image.open(ASSETS/'Salati-logo.png').resize((128,128)),master=self.root)
+            self.root.iconphoto(True,self.window_icon)
+        else:
+            self.root.createcommand("::tk::mac::ReopenApplication",self.restore)
+            self.root.createcommand("::tk::mac::Quit",app.close)
         self.root.protocol("WM_DELETE_WINDOW",self.close_window)
         self.root.after(200,self.pump)
         self.root.after(500,self.start_icon)
@@ -96,6 +111,9 @@ class Desktop:
     def start_icon(self):
         if self.closing:
             return
+        if not WINDOWS:
+            if not has_tray():
+                return
         import pystray
         def setup(icon):
             if self.closing:
@@ -115,11 +133,25 @@ class Desktop:
                     self.q.put(self.open_update if self.available else self.restore)
                     return
                 return super()._on_notify(wparam,lparam)
-        self.icon=Icon("Salati",Image.open(ASSETS/'Salati.png').convert('RGBA'),"صلاتي | Salati",
-            pystray.Menu(pystray.MenuItem(lambda item:self.text("فتح صلاتي","Open Salati"),click,default=True),
-                         pystray.MenuItem(lambda item:self.text("التحديثات","Updates"),check),
-                         pystray.Menu.SEPARATOR,
-                         pystray.MenuItem(lambda item:self.text("خروج كامل","Exit Salati"),quit_app)))
+        def times():
+            rows=[]
+            if MAC and self.app.timings:
+                next_code=(self.app.next_prayer() or (None,))[0]
+                for code,name,clock in self.app.counter_rows():
+                    rows.append(pystray.MenuItem(f"{name}    {clock}",None,enabled=False,checked=(lambda item:True) if code==next_code else None))
+                rows.append(pystray.Menu.SEPARATOR)
+            return rows
+        options=lambda:(*times(),
+            pystray.MenuItem(lambda item:self.text("فتح صلاتي","Open Salati"),click,default=True),
+            pystray.MenuItem(lambda item:self.text("التحديثات","Updates"),check),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem(lambda item:self.text("خروج كامل","Exit Salati"),quit_app))
+        self.icon=Icon("Salati",Image.open(ASSETS/'Salati.png').convert('RGBA'),"صلاتي | Salati" if WINDOWS or MAC else "Salati",
+            pystray.Menu(options) if MAC else pystray.Menu(*options()))
+        if MAC:
+            # Tk already runs the application loop that menu bar items need.
+            self.icon.run_detached(setup)
+            return
         # Both the tray loop and its setup worker must be unable to hold Python open.
         self.tray_thread = threading.Thread(target=self.icon.run, args=(setup,),
                                             name="SalatiTray", daemon=True)
@@ -138,7 +170,12 @@ class Desktop:
         self.root.withdraw()
         if not self.tip:
             self.tip=True
-            self.icon.notify(self.text("صلاتي يعمل بالخلفية. اضغط الأيقونة لفتحه، أو انقر باليمين للخروج.","Salati is running. Click to restore or right-click to exit."),"صلاتي")
+            self.notify(self.text("صلاتي يعمل بالخلفية. اضغط الأيقونة لفتحه، أو انقر باليمين للخروج.","Salati is running. Click to restore or right-click to exit."))
+    def notify(self,message):
+        if WINDOWS:
+            self.icon.notify(message,"صلاتي")
+        else:
+            notify(message,self.text("صلاتي","Salati"))
     def restore(self):
         self.app.update_next()
         self.root.deiconify()
@@ -150,7 +187,7 @@ class Desktop:
         self.plan(None)
         self.cancelled.set()
         self.ready = False
-        if self.icon:
+        if self.icon and not MAC:
             try:
                 self.icon.visible = False
             except (OSError, RuntimeError):
@@ -166,7 +203,7 @@ class Desktop:
         if self.exit_requested.is_set():
             self.app.close()
             return
-        if self.event and kernel.WaitForSingleObject(self.event,0)==0:
+        if self.event and (kernel.WaitForSingleObject(self.event,0)==0 if WINDOWS else self.event.signaled()):
             self.restore()
         self.root.after(250,self.pump)
         while not self.closing and not self.q.empty():
@@ -243,7 +280,7 @@ class Desktop:
         a.update_info.configure(text="\n".join(lines))
         for button,visible,title in [
             (a.notes_button,self.available and self.release,self.text("تفاصيل الإصدار","Release notes")),
-            (a.download_button,self.available,self.text("تحديث الآن","Update now") if self.store else self.text("تحميل التحديث وتثبيته","Download and install update"))]:
+            (a.download_button,self.available,self.text("تحديث الآن","Update now") if self.store else self.text("تحميل التحديث وتثبيته","Download and install update") if WINDOWS else self.text("فتح صفحة التحميل","Open download page"))]:
             button.configure(text=title,state="disabled" if self.busy else "normal")
             if visible:
                 button.pack(before=a.exit_button,fill="x",padx=18,pady=5,ipady=5)
@@ -276,6 +313,11 @@ class Desktop:
         repo, release, token = self.repo, self.release, self.cancelled
         if install:
             if not release or release.repo != repo:
+                return
+            if not WINDOWS:
+                page=f"https://github.com/{repo}/releases/tag/{release.tag}"
+                self.status=self.text("فتحنا صفحة التحميل في المتصفح","Opened the download page in your browser") if open_page(page) else page
+                self.render()
                 return
             prompt=self.text("سيُعاد تشغيل صلاتي بعد التحديث. احفظ تغييراتك أولًا. هل تريد التحديث الآن؟",
                              "Salati will restart after the update. Save your changes first. Update now?")
@@ -362,7 +404,7 @@ class Desktop:
         self.notified=identity
         if self.ready and not seen:
             try:
-                self.icon.notify(self.status+" · "+VERSION+" →"+tag if tag else self.status,"صلاتي")
+                self.notify(self.status+" · "+VERSION+" →"+tag if tag else self.status)
                 if not self.store:
                     self.remember(notified_release=identity)
             except (RuntimeError,OSError):

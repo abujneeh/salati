@@ -1,0 +1,101 @@
+name: Check Salati on every system
+on:
+  push:
+    branches: ['claude/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env: {DISPLAY: ':7', TZ: Asia/Riyadh}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.15'}
+      - name: Start a desktop
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb xfwm4 xfce4-panel imagemagick dbus-x11 libnotify-bin
+          Xvfb :7 -screen 0 1600x900x24 & sleep 2
+          eval "$(dbus-launch --sh-syntax)"
+          (xfwm4 >/dev/null 2>&1 &); (xfce4-panel >/dev/null 2>&1 &); sleep 5
+      - run: python -m pip install -r requirements-build.txt
+      - run: python -m unittest
+      - name: Walk through the app
+        run: python live_check.py shots
+      - name: Package
+        run: |
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          curl -fsSL -o runtime https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          chmod +x appimagetool
+          python build_unix.py --appimagetool "$PWD/appimagetool" --runtime "$PWD/runtime"
+      - name: Open both packages
+        run: |
+          pkill xfce4-screensaver || true
+          sudo dpkg -i dist/Salati-Linux-amd64.deb
+          salati & sleep 14; import -window root shots/package-deb.png; pgrep -f /opt/salati/Salati || pgrep -x salati; pkill -i salati; sleep 2
+          APPIMAGE_EXTRACT_AND_RUN=1 dist/Salati-Linux-x86_64.AppImage & sleep 18; import -window root shots/package-appimage.png; pgrep -f app/Salati; pkill -i salati || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: linux-shots, path: shots}
+      - uses: actions/upload-artifact@v4
+        with: {name: linux-packages, path: 'dist/Salati-Linux-*'}
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.15'}
+      - run: python -m pip install -r requirements-build.txt
+      - name: Walk through the app
+        run: |
+          sudo systemsetup -settimezone Asia/Riyadh || true
+          python live_check.py shots
+      - run: python -m unittest -v
+        if: always()
+        timeout-minutes: 12
+      - name: Package
+        if: always()
+        run: python build_unix.py
+      - name: Open the packaged app
+        if: always()
+        run: |
+          hdiutil attach dist/Salati-macOS-*.dmg -mountpoint /tmp/salati-dmg -nobrowse
+          cp -R /tmp/salati-dmg/Salati.app /Applications/
+          open -a /Applications/Salati.app; sleep 16
+          screencapture -x shots/package.png
+          pgrep -f Salati.app/Contents/MacOS/Salati
+          cat "$HOME/Library/Application Support/Salati/settings.json" | head -5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'shots-${{ matrix.os }}', path: shots}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'package-${{ matrix.os }}', path: 'dist/*.dmg'}
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env: {PYTHONUTF8: '1'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.15', architecture: x64}
+      - run: python -m pip install -r requirements-build.txt
+      - run: python -m unittest -v
+      - run: python -m PyInstaller --noconfirm --workpath build/standalone PrayerDesk.spec
+      - uses: actions/upload-artifact@v4
+        with: {name: windows-exe, path: dist/Salati.exe}

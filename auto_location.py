@@ -11,6 +11,7 @@ def pc_zone():
         return None
 
 async def _fix():
+    # Only Windows offers this service. Elsewhere the import fails and the caller asks first.
     from winrt.windows.devices.geolocation import Geolocator
     device=Geolocator()
     fix=await asyncio.wait_for(device.get_geoposition_async(),12)

@@ -4,7 +4,9 @@ six==1.17.0
 tzdata==2026.6
 typing-extensions==4.16.0
 tzlocal==5.4.5
-winrt-runtime==4.2.1
-winrt-windows-devices-geolocation==4!10.0.28000.3231
-winrt-windows-foundation==4!10.0.28000.3231
-winrt-windows-foundation-collections==4!10.0.28000.3231
+python-bidi==0.4.2; sys_platform == "linux"
+python-xlib==0.33; sys_platform == "linux"
+winrt-runtime==4.2.1; sys_platform == "win32"
+winrt-windows-devices-geolocation==4!10.0.28000.3231; sys_platform == "win32"
+winrt-windows-foundation==4!10.0.28000.3231; sys_platform == "win32"
+winrt-windows-foundation-collections==4!10.0.28000.3231; sys_platform == "win32"

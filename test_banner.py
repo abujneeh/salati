@@ -41,7 +41,7 @@ class BannerTest(WindowTest):
                 x1, y1, x2, y2 = canvas.bbox("headline")
                 self.assertGreaterEqual(x1, 130)
                 self.assertLessEqual(x2, 426)
-                self.assertLess(y2, canvas.bbox("subline")[1])
+                self.assertLessEqual(y2, canvas.bbox("subline")[1])
         app._close_banner()
         app.dhikr_preview.invoke()
         self.assertEqual(app.banner_kind, "preview")

@@ -1,3 +1,5 @@
+import sys,unittest
+if sys.platform!="win32":raise unittest.SkipTest("Windows only")
 from test_language import WindowTest
 import main as m
 from unittest.mock import patch

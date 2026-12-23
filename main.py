@@ -11,8 +11,10 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
-from tkinter import END, BOTH, LEFT, RIGHT, TOP, X, Y, BooleanVar, StringVar, Tk, Toplevel, Canvas, Frame, Label, Button, Entry, Checkbutton, messagebox
+from tkinter import END, BOTH, LEFT, RIGHT, TOP, X, Y, BooleanVar, StringVar, Tk, Toplevel, Canvas, Frame, Label, Button, Entry, Checkbutton, Listbox, messagebox
 from tkinter import TclError, ttk
+if sys.platform != "win32":
+    from ui_compat import Tk, Button, edit_right_to_left, overlay_background, round_corners
 from zoneinfo import ZoneInfo
 import auto_location
 import adhkar
@@ -32,11 +34,12 @@ except ImportError:  # pragma: no cover - the bundled EXE includes Pillow
 
 try:
     import winsound
-except ImportError:  # pragma: no cover - Windows is the target platform
-    winsound = None
+except ImportError:
+    winsound = getattr(desktop, "Sound", None)
 
 
-APP_DIR = Path.home() / "AppData" / "Local" / "PrayerDesk"
+APP_DIR = Path.home() / "AppData" / "Local" / "PrayerDesk" if sys.platform == "win32" else desktop.DATA
+SYSTEM_AR, SYSTEM_EN = {"win32": ("ويندوز", "Windows"), "darwin": ("ماك", "macOS")}.get(sys.platform, ("النظام", "system"))
 SETTINGS_FILE = APP_DIR / "settings.json"
 API_ROOT = "https://api.aladhan.com/v1/timingsByCity"
 
@@ -69,11 +72,12 @@ def read_places(key):
         return json.loads(archive.read(key))
 
 REVIEW = read_places("review")
+REGIONS = read_places("regions")
 COUNTRY_OPTIONS = {ar: {"api": en, "code": code} for code, ar, en in read_places("index")}
 COUNTRY_BY_API = {v["api"]: k for k,v in COUNTRY_OPTIONS.items()}
 
 def normalized(name):
-    return "".join(ch for ch in unicodedata.normalize("NFKD", name.casefold()) if ch.isalnum()).replace("ى","ي").replace("ة","ه")
+    return "".join(ch for ch in unicodedata.normalize("NFKD", name.casefold()) if ch.isalnum()).replace("ى","ي").replace("ة","ه").replace("ء","")
 
 @lru_cache(maxsize=5)
 def directory(code):
@@ -84,6 +88,47 @@ def directory(code):
 def matches(entries, query, arabic):
     q = normalized(query)
     return [a if arabic else e for x,y,a,e in entries if q in x or q in y]
+
+def region_name(code, city, arabic=True):
+    name = REGIONS.get(code, {}).get(city)
+    return "" if not name else ("المنطقة " if name == "الشرقية" else "منطقة ")+name if arabic else REGIONS_EN[name]
+
+REGIONS_EN = {
+    "الرياض": "Riyadh Region", "مكة المكرمة": "Makkah Region", "المدينة المنورة": "Madinah Region",
+    "القصيم": "Qassim Region", "الشرقية": "Eastern Province", "عسير": "Asir Region", "تبوك": "Tabuk Region",
+    "حائل": "Hail Region", "الحدود الشمالية": "Northern Borders Region", "جازان": "Jazan Region",
+    "نجران": "Najran Region", "الباحة": "Al Bahah Region", "الجوف": "Al Jawf Region",
+}
+
+@lru_cache(maxsize=5)
+def search_index(code):
+    """Names plus the administrative region, so a region finds its governorates."""
+    rows = []
+    for x,y,ar,en in directory(code)[2]:
+        region = normalized(region_name(code,en)+" "+region_name(code,en,False))
+        rows.append(((x, x.removeprefix("ال"), y), region, ar, en))
+    return rows
+
+def search_places(code, query, limit=40):
+    """Best matches first: exact, prefix, inside the name, then the region."""
+    q = normalized(query)
+    if not q:
+        return []
+    short = q.removeprefix("ال") or q
+    found = []
+    for order,(names,region,ar,en) in enumerate(search_index(code)):
+        if q in names or short in names:
+            rank = 0
+        elif any(name.startswith((q,short)) for name in names):
+            rank = 1
+        elif any(q in name or short in name for name in names):
+            rank = 2
+        elif q in region:
+            rank = 3
+        else:
+            continue
+        found.append((rank, order, ar, en))
+    return [(ar,en) for _,_,ar,en in sorted(found)[:limit]]
 
 
 METHODS_EN = {ar: en for en, ar in METHOD_ALIASES.items()}
@@ -134,7 +179,7 @@ TEXT = {
         "next": "الصلاة القادمة",
         "schedule": "مواقيت اليوم",
         "settings": "الإعدادات",
-        "settings_location_section": "اكتب للبحث ثم افتح القائمة ▾",
+        "settings_location_section": "ابحث بالاسم أو اختر من القوائم",
         "settings_notifications_section": "المظهر والتنبيهات",
         "home": "الرئيسية",
         "today": "تاريخ اليوم",
@@ -464,9 +509,9 @@ class PrayerDesk:
             from PIL import ImageFont
             try:
                 face=ImageFont.truetype("seguisym.ttf",23)
+                ImageDraw.Draw(badge).text((13,12),char,font=face,fill=self.colors["text"],anchor="mm")
             except OSError:
-                face=ImageFont.load_default()
-            ImageDraw.Draw(badge).text((13,12),char,font=face,fill=self.colors["text"],anchor="mm")
+                self._draw_nav_icon(ImageDraw.Draw(badge),key)
             self.nav_icons[key]=ImageTk.PhotoImage(badge)
         pin=Image.new("RGBA",(24,26))
         brush=ImageDraw.Draw(pin)
@@ -572,6 +617,26 @@ class PrayerDesk:
         location_card = self._settings_card(right,"location","الاختيار اليدوي وطريقة الحساب","Manual location & calculation")
         self.manual_hint=Label(location_card,bg=c["panel2"],fg=c["accent2"],font=self._font(10),wraplength=355)
         self.manual_hint.pack(fill=X,padx=18,pady=(8,2))
+        search_frame = Frame(location_card, bg=c["panel2"])
+        search_frame.pack(fill=X, padx=18, pady=(2,10))
+        self.search_label = Label(search_frame, bg=c["panel2"], fg=c["text"], font=self._font(10,True))
+        self.search_label.pack(fill=X, pady=(0,4))
+        self.search_text = StringVar(self.root)
+        self.search_entry = Entry(search_frame, textvariable=self.search_text, bg=c["field"], fg=c["text"],
+            insertbackground=c["text"], relief="flat", font=self._font(12), highlightthickness=1,
+            highlightbackground=c["border"], highlightcolor=c["accent"])
+        self.search_entry.pack(fill=X, ipady=8)
+        self.search_list = Listbox(search_frame, bg=c["field"], fg=c["text"], relief="flat", bd=0,
+            selectbackground=c["selection"], selectforeground="white", activestyle="none", height=1,
+            highlightthickness=0, font=self._font(11), exportselection=False, cursor="hand2")
+        self.search_note = Label(search_frame, bg=c["panel2"], fg=c["muted"], font=self._font(9), wraplength=355)
+        self.search_hits = []
+        self.search_text.trace_add("write", lambda *_: self.search_changed())
+        self.search_entry.bind("<Return>", lambda e: self.search_pick())
+        self.search_entry.bind("<Down>", lambda e: self.search_move(1))
+        self.search_entry.bind("<Up>", lambda e: self.search_move(-1))
+        self.search_entry.bind("<Escape>", lambda e: self.search_text.set(""))
+        self.search_list.bind("<ButtonRelease-1>", lambda e: self.search_pick())
         Label(location_card, text="GeoNames · CC BY 4.0   /   AlAdhan", bg=c["panel2"], fg=c["muted"], font=self._font(8)).pack(side="bottom", pady=4)
         location_form = Frame(location_card, bg=self.colors["panel2"])
         location_form.pack(fill=BOTH, expand=True, padx=18, pady=(0, 8))
@@ -722,6 +787,10 @@ class PrayerDesk:
 
         # Keep every settings and home control reachable when the window is short.
         self.root.bind_all("<MouseWheel>", self._settings_wheel)
+        self.root.wheel_handler = self._settings_wheel
+        if sys.platform != "win32":
+            for box, variable in ((self.search_entry, self.search_text), (self.city_box, self.city), (self.country_box, self.country)):
+                edit_right_to_left(box, variable)
         self.main_canvas = Canvas(left, bg=self.colors["bg"], highlightthickness=0, bd=0)
         self.main_scrollbar = ttk.Scrollbar(left, orient="vertical", command=self.main_canvas.yview)
         self.main_canvas.configure(yscrollcommand=self.main_scrollbar.set)
@@ -729,6 +798,19 @@ class PrayerDesk:
         self.main_canvas.bind("<Configure>", lambda _event: self.draw_main_canvas())
         self.show_page(getattr(self, "current_page", "main"))
         self.root.after_idle(self.draw_main_canvas)
+
+    def _draw_nav_icon(self, pen, key):
+        """Drawn settings and home symbols for systems without Segoe UI Symbol."""
+        ink=self.colors["text"]
+        if key=="main":
+            pen.line([(3,13),(13,4),(23,13)],fill=ink,width=2)
+            pen.line([(6,12),(6,22),(20,22),(20,12)],fill=ink,width=2)
+            return
+        for n in range(8):
+            x,y=math.cos(n*math.pi/4),math.sin(n*math.pi/4)
+            pen.line([(13+6*x,13+6*y),(13+10*x,13+10*y)],fill=ink,width=3)
+        pen.ellipse((6,6,20,20),outline=ink,width=2)
+        pen.ellipse((10,10,16,16),outline=ink,width=2)
 
     def _settings_card(self, parent, key, ar, en):
         c = self.colors
@@ -827,13 +909,13 @@ class PrayerDesk:
     def translate_background(self, rtl):
         anchor = "e" if rtl else "w"
         self.startup_box.configure(anchor=anchor, state="normal" if self.startup_available else "disabled",
-            text="تشغيل صلاتي في الخلفية مع ويندوز" if rtl else "Start Salati in the background when I sign in")
+            text=f"تشغيل صلاتي في الخلفية مع {SYSTEM_AR}" if rtl else "Start Salati in the background when I sign in")
         self.keep_running_box.configure(anchor=anchor,
             text="إبقاء صلاتي في الخلفية عند إغلاق النافذة" if rtl else "Keep Salati running when I close the window")
         hint = ("افتح صلاتي من أيقونته بجانب الساعة. لإيقاف التنبيهات، اختر «خروج كامل»." if rtl else
                 "Open Salati from its tray icon. Choose Exit Salati to stop reminders.")
         if not self.startup_available and not desktop.packaged():
-            hint = "تعذّرت قراءة إعداد بدء التشغيل في ويندوز." if rtl else "Unable to read Windows startup settings."
+            hint = f"تعذّرت قراءة إعداد بدء التشغيل في {SYSTEM_AR}." if rtl else f"Unable to read {SYSTEM_EN} startup settings."
         self.background_hint.configure(text=hint, anchor=anchor, justify="right" if rtl else "left")
 
     def build_iqama(self, parent):
@@ -1151,6 +1233,53 @@ class PrayerDesk:
             query = ""
         self.city_box["values"] = matches(entries, query, self.language.get()=="ar")
 
+    def search_changed(self):
+        ar = self.language.get() == "ar"
+        code = self.country_info().get("code")
+        query = self.search_text.get().strip()
+        self.search_hits = search_places(code, query)
+        self.search_list.delete(0, END)
+        for name,city in self.search_hits:
+            region = region_name(code, city, ar)
+            self.search_list.insert(END, "  "+(name if ar else city)+("  ·  "+region if region else "")+"  ")
+        if self.search_hits:
+            self.search_list.configure(height=min(8,len(self.search_hits)), justify="right" if ar else "left")
+            self.search_list.selection_set(0)
+            self.search_list.pack(fill=X, pady=(4,0), after=self.search_entry)
+        else:
+            self.search_list.pack_forget()
+        if query and not self.search_hits:
+            self.search_say("ما لقينا نتيجة. تأكد من الدولة المختارة أو جرّب جزءًا من الاسم" if ar else
+                            "No match. Check the selected country or try part of the name.")
+        else:
+            self.search_note.pack_forget()
+
+    def search_say(self, text):
+        ar = self.language.get() == "ar"
+        self.search_note.configure(text=text, anchor="e" if ar else "w", justify="right" if ar else "left")
+        self.search_note.pack(fill=X, pady=(4,0))
+
+    def search_move(self, step):
+        if self.search_hits:
+            now = self.search_list.curselection()
+            at = min(max((now[0] if now else 0)+step, 0), len(self.search_hits)-1)
+            self.search_list.selection_clear(0, END)
+            self.search_list.selection_set(at)
+            self.search_list.see(at)
+        return "break"
+
+    def search_pick(self):
+        picked = self.search_list.curselection()
+        if not self.search_hits or not picked:
+            return
+        name, city = self.search_hits[picked[0]]
+        ar = self.language.get() == "ar"
+        self.city.set(name if ar else city)
+        self.update_zone()
+        self.search_text.set("")
+        self.search_say(f"اخترت {name}. اضغط «حفظ وتحديث» لتطبيقها" if ar else
+                        f"{city} selected. Press Save & refresh to apply.")
+
     def update_city_options(self, event=None):
         info = self.country_info()
         cities, rows, entries = directory(info.get("code"))
@@ -1282,6 +1411,10 @@ class PrayerDesk:
         self.nav_button.config(text=t["home" if self.current_page == "settings" else "settings"])
         self.city_label.config(text=t["city"])
         self.country_label.config(text=t["country"])
+        self.search_label.config(text="ابحث عن مدينتك أو محافظتك أو منطقتك" if rtl else "Search for a city, governorate or region",
+                                 anchor="e" if rtl else "w")
+        self.search_entry.config(justify="right" if rtl else "left")
+        self.search_changed()
         self.method_label.config(text=t["method"])
         self.language_label.config(text=t["language"])
         self.theme_label.config(text=t["theme"])
@@ -1318,7 +1451,9 @@ class PrayerDesk:
         self.note_label.config(text=t["api_note"])
         if hasattr(self,"desktop"): self.desktop.render()
         for key,ar,en in [
-            ("counter","عرض الصلاة القادمة في شريط المهام","Show next prayer by the taskbar"),
+            ("counter",*{"darwin":("عرض الصلاة القادمة في شريط القوائم","Show next prayer in the menu bar"),
+                         "win32":("عرض الصلاة القادمة في شريط المهام","Show next prayer by the taskbar")}.get(
+                             sys.platform,("عرض عدّاد الصلاة القادمة على سطح المكتب","Show next prayer on the desktop"))),
             ("remaining","عرض الوقت المتبقي للصلاة القادمة","Show time remaining"),
             ("hide_full","إخفاء العداد عند ملء الشاشة","Hide during full-screen games and apps")]:
             self.flag_boxes[key].configure(text=ar if rtl else en,anchor="e" if rtl else "w")
@@ -1431,6 +1566,8 @@ class PrayerDesk:
             text="جارٍ تحديد موقع الجهاز…" if ar else "Detecting your location…"
         elif self.loc_error:
             hint=text="تعذّر التحديد. فعّل موقع ويندوز أو اختر مدينتك يدويًا." if ar else "Enable Windows location or select your city manually."
+            if sys.platform!="win32":
+                hint=text="تعذّر التحديد. اسمح بتقدير المدينة أو اخترها يدويًا" if ar else "Allow the city estimate or select your city manually."
         elif self.auto_place.get() and self.settings.get("city"):
             country=self.settings.get("country","")
             town=self.settings["city"]
@@ -1458,6 +1595,10 @@ class PrayerDesk:
 
     def ask_ip(self):
         ar=self.language.get()=="ar"
+        if sys.platform!="win32":
+            return messagebox.askyesno("صلاتي" if ar else "Salati",
+                "هل تسمح لصلاتي بتقدير مدينتك عبر ipwho.is؟ ستطّلع الخدمة على عنوان الإنترنت العام وقد تخطئ مع VPN. يمكنك إلغاء الإذن من الإعدادات أو اختيار المدينة بنفسك." if ar else
+                "Allow Salati to estimate your city with ipwho.is? It sees your public IP and VPNs may affect accuracy. You can turn this off in settings or select a city yourself.",parent=self.root)
         return messagebox.askyesno("صلاتي" if ar else "Salati",
             "تعذّر تحديد موقع ويندوز. هل تسمح بتقدير المدينة عبر ipwho.is؟ ستطّلع الخدمة على عنوان الإنترنت العام وقد تخطئ مع VPN. يمكنك إلغاء الإذن من الإعدادات." if ar else
             "Allow ipwho.is to estimate your city when Windows location is unavailable? It sees your public IP and VPNs may affect accuracy. You can turn this off in settings.",parent=self.root)
@@ -1575,7 +1716,7 @@ class PrayerDesk:
                 desktop.set_startup_value(command)
             except OSError as exc:
                 self._toggle_card("background", True)
-                msg = "تعذّر تغيير التشغيل مع ويندوز" if self.language.get()=="ar" else "Unable to change Windows startup"
+                msg = f"تعذّر تغيير التشغيل مع {SYSTEM_AR}" if self.language.get()=="ar" else f"Unable to change {SYSTEM_EN} startup"
                 messagebox.showerror(self.root.title(), f"{msg}\n{exc}")
                 return
         try:
@@ -1965,6 +2106,8 @@ class PrayerDesk:
             overlay.attributes("-transparentcolor", canvas_bg)
         except Exception:
             canvas_bg = "#09111f"
+            if sys.platform != "win32":
+                canvas_bg = overlay_background(overlay, canvas_bg)
         overlay.configure(bg=canvas_bg)
         canvas = Canvas(overlay, width=width, height=height, bg=canvas_bg, highlightthickness=0, bd=0)
         canvas.pack(fill=BOTH, expand=True)
@@ -2041,9 +2184,19 @@ class PrayerDesk:
         screen_width = overlay.winfo_screenwidth()
         x = (screen_width - width) // 2
         y_end = 18
+        if sys.platform.startswith("linux"):
+            # One X screen can span several monitors; stay on the main one below its panel.
+            try:
+                left, top, right, _ = desktop.work_area()
+                x, y_end = left + (right - left - width) // 2, top + 18
+            except Exception:
+                pass
         y_start = -height - 14
         overlay.geometry(f"{width}x{height}+{x}+{y_start}")
         overlay.deiconify()
+        if sys.platform != "win32":
+            overlay.update_idletasks()
+            round_corners(overlay, width, height, height // 2 if height > 80 else 23)
 
         def move_to(y: int):
             overlay.geometry(f"{width}x{height}+{x}+{y}")
@@ -2108,7 +2261,7 @@ if __name__ == "__main__":
     start_hidden = "--background" in sys.argv[1:]
     event = desktop.instance(activate=not start_hidden)
     if event is None:sys.exit(0)
-    if not desktop.packaged():
+    if sys.platform == "win32" and not desktop.packaged():
         desktop.ct.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Salati.Desktop")
     root = Tk()
     app = PrayerDesk(root, start_hidden=start_hidden)

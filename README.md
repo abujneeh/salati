@@ -5,32 +5,57 @@
 <h1 align="center">صلاتي | Salati</h1>
 
 <p align="center" dir="rtl">
-  اعرف كم بقي على الصلاة من شريط مهام ويندوز، واضبط تنبيهات الأذان والإقامة والأذكار حسب يومك.
+  اعرف كم بقي على الصلاة من سطح مكتبك على ويندوز ولينكس، واضبط تنبيهات الأذان والإقامة والأذكار حسب يومك.
 </p>
+
+<h2 align="center">التحميل | Download</h2>
+
+<table align="center">
+  <tr>
+    <th align="center">ويندوز<br>Windows 10 / 11</th>
+    <th align="center">ماك<br>macOS</th>
+    <th align="center">لينكس<br>Linux x86-64</th>
+  </tr>
+  <tr>
+    <td align="center"><strong><a href="https://github.com/abujneeh/salati/releases/latest/download/Salati-Setup.exe">Salati-Setup.exe</a></strong></td>
+    <td align="center">
+      <strong>قريبًا | Coming soon</strong>
+    </td>
+    <td align="center">
+      <strong><a href="https://github.com/abujneeh/salati/releases/latest/download/Salati-Linux-x86_64.AppImage">AppImage (كل التوزيعات)</a></strong><br>
+      <strong><a href="https://github.com/abujneeh/salati/releases/latest/download/Salati-Linux-amd64.deb">deb (أوبنتو وديبيان)</a></strong>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">العدّاد في زاوية شريط المهام</td>
+    <td align="center">قيد الاختبار</td>
+    <td align="center">العدّاد أسفل يمين سطح المكتب</td>
+  </tr>
+</table>
 
 <p align="center">
-  <strong><a href="https://github.com/abujneeh/salati/releases/latest/download/Salati-Setup.exe">تحميل صلاتي لويندوز (64 بت)</a></strong>
-  · <a href="https://github.com/abujneeh/salati/releases">جميع الإصدارات</a>
+  <a href="https://github.com/abujneeh/salati/releases">جميع الإصدارات</a>
   · <a href="CHANGELOG.md">سجل التغييرات</a>
+  · مجاني · العربية والإنجليزية
 </p>
-
-<p align="center">Windows 10 / 11 · مجاني · العربية والإنجليزية</p>
 
 <div dir="rtl">
 
 ## ابدأ من هنا
 
-1. حمّل [المثبّت الرسمي](https://github.com/abujneeh/salati/releases/latest/download/Salati-Setup.exe) وشغّله، ثم اتبع خطوات التثبيت.
+1. حمّل الملف المناسب لجهازك من الجدول أعلاه:
+   - **ويندوز** — شغّل المثبّت واتبع الخطوات.
+   - **لينكس (AppImage)** — من خصائص الملف اسمح بتشغيله كبرنامج ثم افتحه. **(deb)** — افتحه بمثبّت البرامج أو نفّذ `sudo apt install ./Salati-Linux-amd64.deb`.
 2. عند أول تشغيل، راجع المدينة التي اكتشفها صلاتي تلقائيًا. يمكنك تغييرها من **الإعدادات ← الاختيار اليدوي وطريقة الحساب** ثم الضغط على **حفظ وتحديث**.
-3. اضغط على **عدّاد الصلاة** بجوار أيقونات النظام لعرض مواقيت اليوم. تظهر الصلاة القادمة بلون مميّز.
+3. اضغط على **عدّاد الصلاة** لعرض مواقيت اليوم. تظهر الصلاة القادمة بلون مميّز.
 
-إذا كنت تلعب بملء الشاشة، اضغط مفتاح **ويندوز** لإظهار شريط المهام ورؤية العدّاد. وعندما تضيق المساحة بجوار الأيقونات، ينتقل العدّاد إلى حافة سطح المكتب حتى لا يحجبها.
+في ويندوز، إذا كنت تلعب بملء الشاشة اضغط مفتاح **ويندوز** لإظهار شريط المهام ورؤية العدّاد. وعندما تضيق المساحة بجوار الأيقونات، ينتقل العدّاد إلى حافة سطح المكتب حتى لا يحجبها. في لينكس يختفي العدّاد عند ملء الشاشة، وقد لا يكتشف ذلك في جلسات Wayland.
 
 ## الموقع التلقائي وتوقيت الجهاز
 
 يستخدم صلاتي موقع ويندوز عند أول تشغيل ويختار أقرب مدينة من دليل محلي. إذا حدّثت نسخة سابقة، تظل مدينتك محفوظة. لتفعيل التحديد التلقائي افتح **الإعدادات ← الموقع التلقائي وتوقيت الجهاز** واضغط **تحديد الآن**. يعتمد هذا الوضع على المنطقة الزمنية في ويندوز، فراجع إعدادات الساعة إذا كنت مسافرًا.
 
-إذا تعذّر موقع ويندوز، تستطيع السماح بتقدير المدينة عبر [ipwho.is](https://ipwho.is). تطّلع الخدمة عندها على عنوان الإنترنت العام وقد تعطي نتيجة غير دقيقة مع VPN. يمكنك إلغاء الإذن من القسم نفسه. يستخدم صلاتي إحداثيات المدينة من الدليل لجلب المواقيت من AlAdhan ولا يرسل إليه إحداثيات جهازك الدقيقة.
+في لينكس، أو إذا تعذّر موقع ويندوز، تستطيع السماح بتقدير المدينة عبر [ipwho.is](https://ipwho.is). تطّلع الخدمة عندها على عنوان الإنترنت العام وقد تعطي نتيجة غير دقيقة مع VPN. يمكنك إلغاء الإذن من القسم نفسه. يستخدم صلاتي إحداثيات المدينة من الدليل لجلب المواقيت من AlAdhan ولا يرسل إليه إحداثيات جهازك الدقيقة.
 
 ## خصّص التنبيهات
 
@@ -43,7 +68,7 @@
 
 ## تحديث صلاتي
 
-افتح **الإعدادات** ثم **التحديثات والخروج** واضغط **التحقق من التحديثات**. إذا ظهر إصدار جديد، احفظ تغييراتك واختر **تحميل التحديث وتثبيته**. يطلب التطبيق موافقتك قبل بدء التحديث.
+افتح **الإعدادات** ثم **التحديثات والخروج** واضغط **التحقق من التحديثات**. إذا ظهر إصدار جديد، احفظ تغييراتك واختر **تحميل التحديث وتثبيته**. يطلب التطبيق موافقتك قبل بدء التحديث. في لينكس يفتح التطبيق صفحة التحميل لتنزيل النسخة الجديدة بنفسك.
 
 عند تفعيل الفحص التلقائي، يتحقق التطبيق من وجود تحديث بعد التشغيل ثم كل 24 ساعة. يمكنك تعطيله والاستمرار في الفحص يدويًا.
 
@@ -54,7 +79,8 @@
 <details>
 <summary><strong>أي ملف أحمّل من صفحة الإصدار؟</strong></summary>
 
-- **Salati-Setup.exe** هو المثبّت الذي تحتاجه للاستخدام العادي.
+- **Salati-Setup.exe** لويندوز.
+- **Salati-Linux-x86_64.AppImage** لأغلب توزيعات لينكس، و**Salati-Linux-amd64.deb** لأوبنتو وديبيان ومشتقاتهما.
 - **Salati-Windows.zip** يجمع المثبّت وملفات المصدر في حزمة واحدة.
 - **Salati-Source.zip** يحتوي على ملفات المشروع للمطوّرين.
 
@@ -70,7 +96,7 @@
 <details>
 <summary><strong>أين تُحفظ إعداداتي؟ وما البيانات التي يستخدمها التطبيق؟</strong></summary>
 
-تُحفظ إعداداتك محليًا في `%LOCALAPPDATA%\PrayerDesk\settings.json`. يستعلم التطبيق عن مواقيت المدينة من [AlAdhan](https://aladhan.com/prayer-times-api). لا يرسل فحص التحديثات إلى GitHub بيانات المدينة أو إعدادات الصلاة.
+تُحفظ إعداداتك محليًا في `%LOCALAPPDATA%\PrayerDesk\settings.json` على ويندوز، و`~/.config/salati` على لينكس. يستعلم التطبيق عن مواقيت المدينة من [AlAdhan](https://aladhan.com/prayer-times-api). لا يرسل فحص التحديثات إلى GitHub بيانات المدينة أو إعدادات الصلاة.
 
 </details>
 
@@ -81,11 +107,13 @@
 <details>
 <summary><strong>English · Download and setup</strong></summary>
 
-Salati is a free Windows prayer clock with a taskbar countdown, Adhan and Iqamah alerts, and customizable Dhikr reminders.
+Salati is a free prayer clock for Windows and Linux with a taskbar or desktop countdown, Adhan and Iqamah alerts, and customizable Dhikr reminders.
 
-1. [Download the Windows x64 installer](https://github.com/abujneeh/salati/releases/latest/download/Salati-Setup.exe) and follow the setup prompts. The standalone installer is unsigned.
+1. Download the file for your system from the table above. The builds are unsigned.
+   - **Windows**: run the installer and follow the prompts.
+   - **Linux**: allow the AppImage to run as a program and open it, or install the deb with `sudo apt install ./Salati-Linux-amd64.deb`.
 2. Select your city and calculation method in Settings, then save your changes.
-3. Click the taskbar countdown to see all five prayer times. Enable background operation to keep reminders active after closing the window.
+3. Click the countdown to see all five prayer times. Enable background operation to keep reminders active after closing the window.
 
 To check for a new version, open **Settings → Updates & exit → Check for updates**.
 
@@ -113,6 +141,8 @@ py -3.15 -m venv .venv
 
 راجع [دليل المصدر](START-AR.txt). يستخدم العدّاد نافذة مستقلة ومؤقّت التطبيق نفسه دون تعديل مستكشف ويندوز. راجع [تنفيذ العدّاد](taskbar.py) و[اختباراته](test_taskbar.py).
 
+لماك ولينكس استخدم `python3 -m venv .venv` ثم `.venv/bin/pip install -r requirements-build.txt` و`.venv/bin/python main.py`. يبني `build_unix.py` ملفات التحميل، ويفحص [سير عمل الأنظمة](.github/workflows/platforms.yml) البرنامج على الأنظمة الثلاثة.
+
 </details>
 
 <details>
@@ -120,7 +150,7 @@ py -3.15 -m venv .venv
 
 1. راجع رقم الإصدار والمستودع الرسمي في [إعدادات الإصدار](release_config.py) وحدّث [سجل التغييرات](CHANGELOG.md).
 2. انشر إصدارًا مستقرًا بعلامة جديدة أعلى من السابقة، وأضف ملاحظات الإصدار وعيّنه أحدث إصدار. دفع الشيفرة وحده لا يرسل تحديثًا للمستخدمين.
-3. راقب [سير عمل البناء](.github/workflows/release.yml) وتحقق من ظهور ملفات الإصدار الثلاثة. لا تستبدل مثبّت إصدار منشور.
+3. راقب [سير عمل البناء](.github/workflows/release.yml) وتحقق من ظهور ملفات ويندوز ولينكس. لا تستبدل مثبّت إصدار منشور.
 4. اختبر اكتشاف التحديث من نسخة أقدم. يحتاج الفحص إلى مستودع عام وملف باسم `Salati-Setup.exe` مع حجمه وبصمته على GitHub.
 
 يستعلم التطبيق عن `releases/latest` دون رمز وصول شخصي. قبل تشغيل المثبّت، يقارن حجم الملف وبصمة SHA-256 ببيانات الإصدار. تؤكد المطابقة سلامة التنزيل ولا تحلّ محل توقيع الناشر.
@@ -131,6 +161,8 @@ py -3.15 -m venv .venv
 
 يسري [ترخيص MIT](LICENSE) على الشيفرة الأصلية للمشروع. تبقى حقوق الاسم والشعار والصور والتسجيلات والخطوط والبيانات والمكتبات لأصحابها. راجع [إشعارات الأطراف الأخرى](build/notices).
 
+- قائمة محافظات السعودية وفق دليل المركز الوطني للوثائق والمحفوظات لعام 1448هـ، ومواقع بعضها تقريبية.
+- خط [Vazirmatn](https://github.com/rastikerdar/vazirmatn) في نسختي ماك ولينكس وفق رخصة OFL.
 - بيانات الأماكن من [GeoNames](https://www.geonames.org/) عبر geonamescache، عُدّلت ورُتّبت محليًا وفق [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - تسميات الدول من [Unicode CLDR](https://www.unicode.org/license.txt) عبر Babel.
 - لم يُتحقق من إذن إعادة نشر تسجيل الأذان في `adhan_audio`. راجع حقوق التسجيل والصور قبل إعادة توزيعها. لا يضم بناء المتجر الحالي تسجيل الأذان.

@@ -1,4 +1,4 @@
-name: Build Salati for Windows
+name: Build Salati for release
 on:
   release:
     types: [published]
@@ -8,6 +8,12 @@ on:
         description: Existing release tag (v1.4.0)
         required: true
         type: string
+      system:
+        description: Which build to attach
+        required: true
+        default: macOS
+        type: choice
+        options: [macOS, Linux, Windows]
 permissions:
   contents: write
 concurrency:
@@ -15,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event_name == 'workflow_dispatch' || (!github.event.release.prerelease && !contains(github.event.release.assets.*.name, 'Salati-Setup.exe'))
+    if: inputs.system == 'Windows' || github.event_name == 'release' && (!github.event.release.prerelease && !contains(github.event.release.assets.*.name, 'Salati-Setup.exe'))
     runs-on: windows-2025
     env:
       RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
@@ -48,3 +54,41 @@ jobs:
         shell: pwsh
         run: |
           gh release upload "$env:RELEASE_TAG" "dist/Salati-Setup.exe" "dist/Salati-Windows.zip" "dist/Salati-Source.zip" --repo "$env:GITHUB_REPOSITORY"
+  desktop:
+    if: contains(fromJSON('["Linux", "macOS"]'), inputs.system) || github.event_name == 'release' && (!github.event.release.prerelease && !contains(github.event.release.assets.*.name, 'Salati-Linux-x86_64.AppImage'))
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS is attached by hand until it has been checked on a real Mac.
+        os: ${{ fromJSON(inputs.system == 'macOS' && '["macos-latest", "macos-15-intel"]' || '["ubuntu-22.04"]') }}
+    runs-on: ${{ matrix.os }}
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.15'
+      - name: Check the version and install build dependencies
+        run: |
+          test "$RELEASE_TAG" = "v$(python -c 'from release_config import VERSION; print(VERSION)')"
+          python -m pip install -r requirements-build.txt
+      - name: Build for Linux
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          curl -fsSL -o runtime https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          chmod +x appimagetool
+          python build_unix.py --appimagetool "$PWD/appimagetool" --runtime "$PWD/runtime"
+      - name: Build for macOS
+        if: runner.os == 'macOS'
+        run: python build_unix.py
+      - name: Attach the build to its release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          gh release upload "$RELEASE_TAG" dist/Salati-*.dmg dist/Salati-Linux-*.AppImage dist/Salati-Linux-*.deb --repo "$GITHUB_REPOSITORY"

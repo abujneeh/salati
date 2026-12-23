@@ -2,6 +2,7 @@
 import ctypes as c
 from ctypes import wintypes as w
 import math
+import time
 import tkinter as tk
 import winreg
 
@@ -15,6 +16,8 @@ user.GetWindowRect.argtypes=[w.HWND,c.POINTER(w.RECT)]
 user.GetForegroundWindow.restype=w.HWND
 user.GetParent.restype=w.HWND
 user.GetParent.argtypes=[w.HWND]
+user.SetWindowLongPtrW.restype=c.c_ssize_t
+user.SetWindowLongPtrW.argtypes=[w.HWND,c.c_int,c.c_ssize_t]
 user.SetWindowPos.argtypes=[w.HWND,w.HWND,c.c_int,c.c_int,c.c_int,c.c_int,w.UINT]
 
 class Monitor(c.Structure):
@@ -77,20 +80,122 @@ def slot(bar, tray, tasks, left, width, height):
     return (start+6 if left else end-width-6, t+(b-t-height)//2)
 
 
+def corner(bar, start, width, height, reserve=0):
+    """Right end of a right-to-left taskbar, past the Start button when apps are centered."""
+    l,t,r,b=bar
+    if not start or b-t>=r-l or height+2>b-t:
+        return None
+    if not (l<=start[0]<start[2]<=r and start[1]<b and start[3]>t):
+        return None
+    x=r-reserve-width-8
+    return (x,t+(b-t-height)//2) if x>=start[2]+6 else None
+
+
+def widgets_shown():
+    """Windows shows the widgets button unless this value is zero."""
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced") as k:
+            return bool(winreg.QueryValueEx(k,"TaskbarDa")[0])
+    except OSError:
+        return True
+
+
+class Guid(c.Structure):
+    _fields_=[("a",w.DWORD),("b",w.WORD),("c",w.WORD),("d",c.c_ubyte*8)]
+
+
+class Variant(c.Structure):
+    _fields_=[("vt",w.USHORT),("pad",w.USHORT*3),("value",c.c_void_p),("extra",c.c_void_p)]
+
+
+def automation_rect(h,name):
+    """Bounds of a taskbar button by its automation id, or None when it is absent."""
+    ole,aut=c.WinDLL("ole32"),c.WinDLL("oleaut32")
+    aut.SysAllocString.restype=c.c_void_p
+    aut.SysAllocString.argtypes=[w.LPCWSTR]
+    aut.SysFreeString.argtypes=[c.c_void_p]
+    ids=[Guid(),Guid()]
+    for guid,text in zip(ids,("{ff48dba4-60ef-4201-aa87-54103eef594e}","{30cbe57d-d9d0-452a-ab13-7ac5ac4825ee}")):
+        ole.CLSIDFromString(c.c_wchar_p(text),c.byref(guid))
+    owned=[]
+    def call(obj,index,types,*args):
+        table=c.cast(obj,c.POINTER(c.POINTER(c.c_void_p))).contents
+        result=c.WINFUNCTYPE(c.c_long,c.c_void_p,*types)(table[index])(obj,*args)
+        if result<0:
+            raise OSError(result)
+    def fetch(obj,index,types,*args):
+        out=c.c_void_p()
+        call(obj,index,(*types,c.POINTER(c.c_void_p)),*args,c.byref(out))
+        if out:
+            owned.append(out)
+        return out
+    ready=ole.CoInitializeEx(None,2)
+    text=aut.SysAllocString(name)
+    try:
+        root=c.c_void_p()
+        if ole.CoCreateInstance(c.byref(ids[0]),None,1,c.byref(ids[1]),c.byref(root))<0 or not root:
+            raise OSError("UI Automation unavailable")
+        owned.append(root)
+        bar=fetch(root,6,(w.HWND,),h)
+        match=fetch(root,23,(c.c_int,Variant),30011,Variant(8,(w.USHORT*3)(),text,None))
+        found=fetch(bar,5,(c.c_int,c.c_void_p),4,match)
+        if not found:
+            return None
+        area=w.RECT()
+        call(found,43,(c.POINTER(w.RECT),),c.byref(area))
+        return rect(area)
+    finally:
+        for obj in reversed(owned):
+            table=c.cast(obj,c.POINTER(c.POINTER(c.c_void_p))).contents
+            c.WINFUNCTYPE(w.ULONG,c.c_void_p)(table[2])(obj)
+        aut.SysFreeString(text)
+        if ready>=0:
+            ole.CoUninitialize()
+
+
+_widgets={}
+
+def widgets_space(h,bar):
+    """Width used by the Windows weather button at the outer corner, checked once a minute."""
+    checked,space=_widgets.get(h,(None,0))
+    now=time.monotonic()
+    if checked is None or now-checked>60:
+        space=0
+        if widgets_shown():
+            try:
+                area=automation_rect(h,"WidgetsButton")
+                if area and area[2]>area[0]:
+                    space=max(0,bar[2]-area[0]) if area[0]+area[2]>bar[0]+bar[2] else 0
+            except (OSError,ValueError,AttributeError,c.ArgumentError):
+                space=(bar[3]-bar[1])*10//3
+        _widgets[h]=now,space
+    return space
+
+
+def child(parent,cls,shown=True):
+    found=user.FindWindowExW(parent,None,cls,None)
+    return bounds(found) if found and (not shown or user.IsWindowVisible(w.HWND(found))) else None
+
+
 def anchor(info,width,height):
+    """Prefer the right side: the free corner, then beside the clock, then above the bar."""
     h,screen,work,bar,left=info
-    tray=user.FindWindowExW(h,None,"TrayNotifyWnd",None)
-    tasks=user.FindWindowExW(h,None,"ReBarWindow32",None)
-    if tray and tasks and covers(screen,bar) and user.IsWindowVisible(w.HWND(tray)) and user.IsWindowVisible(w.HWND(tasks)):
-        xy=slot(bar,bounds(tray),bounds(tasks),left,width,height)
+    if covers(screen,bar):
+        if left:
+            # Windows 11 keeps the Start window hidden while its bounds stay correct.
+            xy=corner(bar,child(h,"Start",False),width,height,widgets_space(h,bar))
+            if xy:
+                return xy
+        xy=slot(bar,child(h,"TrayNotifyWnd"),child(h,"ReBarWindow32"),left,width,height)
         if xy:
             return xy
-    return position(work,bar,left,width,height)
+    return position(work,bar,False,width,height)
 
 
 def flyout_position(info,button,width,height):
-    _,_,work,bar,left=info
+    _,_,work,bar,_=info
     l,t,r,b=work
+    left=button[0]+button[2]<bar[0]+bar[2]
     x,y=position(work,bar,left,width,height)
     if bar[2]-bar[0]>bar[3]-bar[1]:
         x=button[0] if left else button[2]-width
@@ -109,6 +214,30 @@ user.WindowFromPoint.argtypes=[w.POINT]
 user.WindowFromPoint.restype=w.HWND
 user.GetAncestor.argtypes=[w.HWND,w.UINT]
 user.GetAncestor.restype=w.HWND
+
+
+user.GetWindow.argtypes=[w.HWND,w.UINT]
+user.GetWindow.restype=w.HWND
+
+
+def below(hwnd,bar):
+    """True when the taskbar is stacked above this window."""
+    for _ in range(500):
+        hwnd=user.GetWindow(hwnd,3)
+        if not hwnd:
+            return False
+        if hwnd==bar:
+            return True
+    return False
+
+
+def attach(hwnd,bar):
+    """Let the taskbar own this window.
+
+    Start lifts the taskbar into a layer above every topmost window, so a counter that
+    is only topmost ends up under it. Owned windows move between layers with their owner.
+    """
+    user.SetWindowLongPtrW(w.HWND(hwnd),-8,bar)
 
 
 def rounded_window(hwnd,width,height,radius):
@@ -136,9 +265,35 @@ def caption(name,minutes,ar,remaining):
         return f"{name}  |  باقي {span}"
     return f"{name}  |  {h}h {m:02d}m left" if h else f"{name}  |  {m} min left"
 
+def shell_front():
+    """Start, search and the hidden-icons panel are full-size windows drawn beside the taskbar."""
+    name=c.create_unicode_buffer(128)
+    user.GetClassNameW(w.HWND(user.GetForegroundWindow()),name,128)
+    return name.value in ("Windows.UI.Core.CoreWindow","XamlExplorerHostIslandWindow",
+                          "TopLevelWindowForOverflowXamlIsland")
+
+
+def behind_full_screen(bar_window,bar,screen,front):
+    """Follow the taskbar: hidden under a full-screen app, shown when it returns.
+
+    Windows drops the taskbar's topmost style under a full-screen app and restores it
+    when the Windows key opens Start, whose own window also spans the whole screen.
+    """
+    if user.GetWindowLongW(w.HWND(bar_window),-20) & 8:
+        return False
+    if covers(front,screen) and not shell_front():
+        return True
+    point=w.POINT((bar[0]+bar[2])//2,(bar[1]+bar[3])//2)
+    over=user.GetAncestor(user.WindowFromPoint(point),2)
+    return bool(over and over!=bar_window and covers(bounds(over),screen))
+
+
 class Counter:
     def __init__(self,app):
         self.app=app
+        self.waiting=None
+        self.hidden={}
+        self.watching=False
         self.windows={}
         self.popup=None
         self.key=None
@@ -150,7 +305,13 @@ class Counter:
             self.paint_button(self.open_bar)
 
     def stop(self):
+        self.watching=False
+        if self.waiting:
+            self.app.root.after_cancel(self.waiting)
+            self.waiting=None
         self.dismiss()
+        while self.hidden:
+            self.hidden.popitem()[1].destroy()
         for win in self.windows.values():
             win.destroy()
         self.windows.clear()
@@ -195,9 +356,14 @@ class Counter:
         active=set()
         for info in bars():
             h,screen,work,bar,left=info
-            if covers(front,screen):
+            if prefs["hide_full"] and behind_full_screen(h,bar,screen,front):
+                if h in self.windows:
+                    self.conceal(h)
                 continue
             active.add(h)
+            if h in self.hidden:
+                win=self.windows[h]=self.hidden.pop(h)
+                user.ShowWindow(w.HWND(user.GetParent(win.winfo_id())),8)
             if h not in self.windows:
                 win=tk.Toplevel(a.root)
                 win.withdraw()
@@ -226,17 +392,54 @@ class Counter:
             if getattr(win,"placed",None)!=(xy,win.size):
                 if self.popup and self.open_bar==h:
                     self.dismiss()
-                self.place(win,xy,win.size,8)
+                self.place(win,xy,win.size,8,h)
                 win.placed=(xy,win.size)
             else:
                 # Explorer can raise its topmost taskbar after a tray interaction.
-                point=w.POINT(xy[0]+win.size[0]//2,xy[1]+win.size[1]//2)
-                if user.GetAncestor(user.WindowFromPoint(point),2)==h:
-                    user.SetWindowPos(user.GetParent(win.winfo_id()),-1,0,0,0,0,0x13)
+                # Its empty area lets the pointer through, so compare the stacking order.
+                handle=user.GetParent(win.winfo_id())
+                if below(handle,h) or not user.GetWindowLongW(w.HWND(handle),-20) & 8:
+                    user.SetWindowPos(handle,0,0,0,0,0,0x13)
+                    user.SetWindowPos(handle,-1,0,0,0,0,0x13)
         for h in set(self.windows)-active:
             if self.popup and self.open_bar==h:
                 self.dismiss()
             self.windows.pop(h).destroy()
+        for h in [h for h in self.hidden if not user.IsWindow(w.HWND(h))]:
+            self.hidden.pop(h).destroy()
+        self.watching=prefs["hide_full"]
+        if self.watching and not self.waiting:
+            self.waiting=a.root.after(30,self.watch)
+
+    def conceal(self,h):
+        """Hide a counter but keep its window.
+
+        Only a window the taskbar already owns follows it into the layer of the Start menu.
+        """
+        if self.popup and self.open_bar==h:
+            self.dismiss()
+        win=self.hidden[h]=self.windows.pop(h)
+        user.ShowWindow(w.HWND(user.GetParent(win.winfo_id())),0)
+
+    def watch(self):
+        """Come and go in step with the taskbar instead of with the one-second clock."""
+        self.waiting=None
+        try:
+            front=foreground()
+            back=False
+            for h,screen,_,bar,_ in bars():
+                if h in self.windows or h in self.hidden:
+                    covered=behind_full_screen(h,bar,screen,front)
+                    if covered and h in self.windows:
+                        self.conceal(h)
+                    back=back or not covered and h in self.hidden
+            if back:
+                self.tick()
+        except (tk.TclError,OSError):
+            self.stop()
+            return
+        if self.watching and not self.waiting:
+            self.waiting=self.app.root.after(30,self.watch)
 
     def paint_button(self,h,hover=False):
         win=self.windows.get(h)
@@ -247,7 +450,7 @@ class Counter:
         tint="#d1eee8" if bg=="#f4f6fa" else "#174543"
         win.label.configure(bg=tint if hover or selected else bg,fg=accent if selected else fg)
 
-    def place(self,win,xy,size,radius):
+    def place(self,win,xy,size,radius,bar=None):
         width,height=size
         x,y=xy
         win.geometry(f"{width}x{height}+{x}+{y}")
@@ -257,9 +460,13 @@ class Counter:
                 handle=w.HWND(user.GetParent(win.winfo_id()))
                 style=user.GetWindowLongW(handle,-20)
                 user.SetWindowLongW(handle,-20,style | 0x08000000)
+                if bar:
+                    attach(handle.value,bar)
             win.deiconify()
         win.update_idletasks()
         hwnd=user.GetParent(win.winfo_id())
+        if bar:
+            attach(hwnd,bar)
         user.SetWindowPos(hwnd,-1,x,y,width,height,0x10)
         rounded_window(hwnd,width,height,radius)
 

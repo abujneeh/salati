@@ -18,3 +18,8 @@ build/*
 *.exe
 *.msix
 *.msixupload
+shots/
+appimagetool
+runtime
+fullscreen*.png
+fullscreen.txt

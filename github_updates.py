@@ -1,10 +1,12 @@
-"""Stable public GitHub releases for the standalone Windows build."""
+"""Stable public GitHub releases for the standalone builds."""
 from dataclasses import dataclass
 import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
+import sys
 import tempfile
 from urllib.parse import urlsplit
 from urllib.request import build_opener, HTTPRedirectHandler, Request
@@ -12,7 +14,9 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request
 from release_config import VERSION
 
 MAX_SIZE = 192 * 1024 * 1024
-ASSET = "Salati-Setup.exe"
+ASSET = {"win32": "Salati-Setup.exe",
+         "darwin": "Salati-macOS-AppleSilicon.dmg" if platform.machine() == "arm64" else "Salati-macOS-Intel.dmg"}.get(
+             sys.platform, "Salati-Linux-x86_64.AppImage")
 
 
 def repository(value):
@@ -84,7 +88,7 @@ class GitHubRedirect(HTTPRedirectHandler):
 
 
 def _get(url, accept):
-    req = Request(url, headers={"User-Agent": "Salati-Windows/" + VERSION, "Accept": accept})
+    req = Request(url, headers={"User-Agent": "Salati-Windows/" + VERSION if sys.platform == "win32" else "Salati/" + VERSION, "Accept": accept})
     return build_opener(GitHubRedirect).open(req, timeout=18)
 
 

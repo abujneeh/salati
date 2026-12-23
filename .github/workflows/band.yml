@@ -1,15 +1,60 @@
-name: Taskbar layer experiment
+name: Prepare the 1.5.3 draft
 on: {push: {branches: [claude/band-test]}}
-permissions: {contents: read}
+permissions: {contents: write}
 jobs:
-  band:
-    strategy: {fail-fast: false, matrix: {os: [windows-2025]}}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
+  windows:
+    runs-on: windows-2025
+    env: {PYTHONUTF8: '1', GH_TOKEN: '${{ github.token }}'}
     steps:
       - uses: actions/checkout@v4
-        with: {persist-credentials: false}
+        with: {ref: 6a4b1fce2efc7e0ffb8e1d2190c19638d90a72b8, persist-credentials: false}
       - uses: actions/setup-python@v5
-        with: {python-version: '3.13'}
-      - run: python -m pip install -q pillow
-      - run: python check_fullscreen.py 3 restart
+        with: {python-version: '3.15', architecture: x64}
+      - shell: pwsh
+        run: |
+          python -m pip install -r requirements-build.txt
+          $tools = Join-Path $env:RUNNER_TEMP 'inno.zip'
+          Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/tools.innosetup/6.7.3/tools.innosetup.6.7.3.nupkg' -OutFile $tools
+          if ((Get-FileHash $tools -Algorithm SHA256).Hash -ne 'F780898E402FF80612CC8D9FCB8C6E02932BD1CB4C900FFDAA31F9341CFB49F4') { throw 'Unexpected installer tools package' }
+          Expand-Archive -LiteralPath $tools -DestinationPath "$env:RUNNER_TEMP\inno"
+          python build_release.py --tag v1.5.3 --repo abujneeh/salati --iscc "$env:RUNNER_TEMP\inno\tools\ISCC.exe"
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install over nothing, open and check the version
+        shell: pwsh
+        run: |
+          Start-Process dist/Salati-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter Salati.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          $exe.FullName; if (-not (Get-Process Salati -ErrorAction SilentlyContinue)) { Start-Process $exe.FullName }; Start-Sleep 20
+          $p = Get-Process Salati; $p | Format-Table Id,MainWindowTitle,Responding
+          if (-not $p) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with: {name: win, path: "dist/Salati-*"}
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 6a4b1fce2efc7e0ffb8e1d2190c19638d90a72b8, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.15'}
+      - run: |
+          python -m pip install -r requirements-build.txt
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          curl -fsSL -o runtime https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          chmod +x appimagetool
+          python build_unix.py --appimagetool "$PWD/appimagetool" --runtime "$PWD/runtime"
+      - uses: actions/upload-artifact@v4
+        with: {name: lin, path: "dist/Salati-Linux-*"}
+  draft:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    env: {GH_TOKEN: '${{ github.token }}'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: 6a4b1fce2efc7e0ffb8e1d2190c19638d90a72b8, persist-credentials: false}
+      - uses: actions/download-artifact@v4
+        with: {path: out, merge-multiple: true}
+      - run: |
+          ls -l out
+          sed -n '/^# صلاتي 1.5.3/,/^# صلاتي 1.5.2/p' CHANGELOG.md | sed '1d;$d' > notes.md; cat notes.md
+          gh release create v1.5.3 --draft --target main --title "صلاتي 1.5.3 | ويندوز ولينكس" --notes-file notes.md out/Salati-Setup.exe out/Salati-Windows.zip out/Salati-Source.zip out/Salati-Linux-x86_64.AppImage out/Salati-Linux-amd64.deb
+          gh release view v1.5.3 --json isDraft,assets,url -q '.isDraft,.url,(.assets[]|.name+" "+(.size|tostring))'

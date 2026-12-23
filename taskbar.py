@@ -237,7 +237,7 @@ def attach(hwnd,bar):
     Start lifts the taskbar into a layer above every topmost window, so a counter that
     is only topmost ends up under it. Owned windows move between layers with their owner.
     """
-    pass
+    user.SetWindowLongPtrW(w.HWND(hwnd),-8,bar)
 
 
 def rounded_window(hwnd,width,height,radius):
@@ -292,6 +292,7 @@ class Counter:
     def __init__(self,app):
         self.app=app
         self.waiting=None
+        self.hidden={}
         self.windows={}
         self.popup=None
         self.key=None
@@ -307,6 +308,8 @@ class Counter:
             self.app.root.after_cancel(self.waiting)
             self.waiting=None
         self.dismiss()
+        while self.hidden:
+            self.hidden.popitem()[1].destroy()
         for win in self.windows.values():
             win.destroy()
         self.windows.clear()
@@ -354,8 +357,18 @@ class Counter:
             h,screen,work,bar,left=info
             if prefs["hide_full"] and behind_full_screen(h,bar,screen,front):
                 covered=True
+                if h in self.windows:
+                    # Kept, not destroyed: only a window the taskbar already owns
+                    # follows it into the layer of the Start menu.
+                    if self.popup and self.open_bar==h:
+                        self.dismiss()
+                    win=self.hidden[h]=self.windows.pop(h)
+                    user.ShowWindow(w.HWND(user.GetParent(win.winfo_id())),0)
                 continue
             active.add(h)
+            if h in self.hidden:
+                win=self.windows[h]=self.hidden.pop(h)
+                user.ShowWindow(w.HWND(user.GetParent(win.winfo_id())),8)
             if h not in self.windows:
                 win=tk.Toplevel(a.root)
                 win.withdraw()
@@ -397,6 +410,8 @@ class Counter:
             if self.popup and self.open_bar==h:
                 self.dismiss()
             self.windows.pop(h).destroy()
+        for h in [h for h in self.hidden if not user.IsWindow(w.HWND(h))]:
+            self.hidden.pop(h).destroy()
         if covered and not self.waiting:
             # Appear with the taskbar instead of up to a second after it.
             self.waiting=a.root.after(150,self.check_again)

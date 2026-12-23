@@ -237,7 +237,7 @@ def attach(hwnd,bar):
     Start lifts the taskbar into a layer above every topmost window, so a counter that
     is only topmost ends up under it. Owned windows move between layers with their owner.
     """
-    user.SetWindowLongPtrW(w.HWND(hwnd),-8,bar)
+    pass
 
 
 def rounded_window(hwnd,width,height,radius):

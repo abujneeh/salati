@@ -31,6 +31,8 @@ class LinuxPanel:
 
     def connection(self,indicator,connected):
         self.owner.ready=bool(connected)
+        if not connected and not self.owner.closing:
+            self.owner.root.after(1500,self.owner.ensure_visible)
 
     def pump(self):
         if self.owner.closing:return

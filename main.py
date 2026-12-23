@@ -2125,6 +2125,9 @@ class PrayerDesk:
 
 
 if __name__ == "__main__":
+    if sys.platform=="darwin" and getattr(sys,"frozen",False):
+        import os,certifi
+        os.environ.setdefault("SSL_CERT_FILE",certifi.where())
     start_hidden = "--background" in sys.argv[1:]
     event = desktop.instance(activate=not start_hidden)
     if event is None:sys.exit(0)

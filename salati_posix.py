@@ -89,6 +89,8 @@ class Desktop(common.Desktop):
         return PanelCounter(app,self.display)
 
     def display(self,model):
+        if not MAC and not self.closing:
+            self.root.title(("صلاتي" if model[2] else "Salati")+("  |  "+model[0] if model[0] else ""))
         if self.panel and not self.closing:
             self.panel.show(model)
 

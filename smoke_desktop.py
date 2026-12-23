@@ -1,7 +1,7 @@
 """Offline integration test with a real Tk window and real native menu objects."""
 from datetime import datetime
 from pathlib import Path
-import sys, tempfile, traceback
+import sys, tempfile, traceback, os, subprocess
 from unittest.mock import patch
 import main as m
 import salati_posix as desk
@@ -35,11 +35,18 @@ def run():
             assert p.item.get_label()==d.counter.last[0]
             assert len(p.menu.get_children())==10
         print("native panel",sys.platform,d.counter.last,"connected",d.ready,flush=True)
+        if os.environ.get("SALATI_TEST_XFCE"):
+            from PIL import ImageGrab
+            assert "12 د" in root.title()
+            ImageGrab.grab().save("panel.png")
+            assert d.ready, "No status notifier connection"
         d.hide()
         d.restore()
         a.committed['counter']=False
         d.counter.refresh()
         assert not d.counter.last[0]
+        if desk.MAC:assert not p.kit.NSApplication.sharedApplication().dockTile().badgeLabel()
+        else:assert not p.item.get_label()
         a.committed['counter']=True
         d.counter.refresh()
         assert d.counter.last[0]

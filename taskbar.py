@@ -293,6 +293,7 @@ class Counter:
         self.app=app
         self.waiting=None
         self.hidden={}
+        self.watching=False
         self.windows={}
         self.popup=None
         self.key=None
@@ -304,6 +305,7 @@ class Counter:
             self.paint_button(self.open_bar)
 
     def stop(self):
+        self.watching=False
         if self.waiting:
             self.app.root.after_cancel(self.waiting)
             self.waiting=None
@@ -350,20 +352,13 @@ class Counter:
             self.text=caption(name,mins,ar,prefs["remaining"])
             self.key=key
         front=foreground() if prefs["hide_full"] else None
-        covered=False
         colors=palette()
         active=set()
         for info in bars():
             h,screen,work,bar,left=info
             if prefs["hide_full"] and behind_full_screen(h,bar,screen,front):
-                covered=True
                 if h in self.windows:
-                    # Kept, not destroyed: only a window the taskbar already owns
-                    # follows it into the layer of the Start menu.
-                    if self.popup and self.open_bar==h:
-                        self.dismiss()
-                    win=self.hidden[h]=self.windows.pop(h)
-                    user.ShowWindow(w.HWND(user.GetParent(win.winfo_id())),0)
+                    self.conceal(h)
                 continue
             active.add(h)
             if h in self.hidden:
@@ -412,13 +407,39 @@ class Counter:
             self.windows.pop(h).destroy()
         for h in [h for h in self.hidden if not user.IsWindow(w.HWND(h))]:
             self.hidden.pop(h).destroy()
-        if covered and not self.waiting:
-            # Appear with the taskbar instead of up to a second after it.
-            self.waiting=a.root.after(150,self.check_again)
+        self.watching=prefs["hide_full"]
+        if self.watching and not self.waiting:
+            self.waiting=a.root.after(30,self.watch)
 
-    def check_again(self):
+    def conceal(self,h):
+        """Hide a counter but keep its window.
+
+        Only a window the taskbar already owns follows it into the layer of the Start menu.
+        """
+        if self.popup and self.open_bar==h:
+            self.dismiss()
+        win=self.hidden[h]=self.windows.pop(h)
+        user.ShowWindow(w.HWND(user.GetParent(win.winfo_id())),0)
+
+    def watch(self):
+        """Come and go in step with the taskbar instead of with the one-second clock."""
         self.waiting=None
-        self.tick()
+        try:
+            front=foreground()
+            back=False
+            for h,screen,_,bar,_ in bars():
+                if h in self.windows or h in self.hidden:
+                    covered=behind_full_screen(h,bar,screen,front)
+                    if covered and h in self.windows:
+                        self.conceal(h)
+                    back=back or not covered and h in self.hidden
+            if back:
+                self.tick()
+        except (tk.TclError,OSError):
+            self.stop()
+            return
+        if self.watching and not self.waiting:
+            self.waiting=self.app.root.after(30,self.watch)
 
     def paint_button(self,h,hover=False):
         win=self.windows.get(h)

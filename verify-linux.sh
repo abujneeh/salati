@@ -5,9 +5,11 @@ export NO_AT_BRIDGE=1
 openbox &
 sleep 1
 xfce4-panel --disable-wm-check &
-sleep 4
-xfconf-query -c xfce4-panel -p /panels/panel-2/position -s 'p=6;x=720;y=20' || true
-xfconf-query -c xfce4-panel -p /panels/panel-1/position -s 'p=10;x=720;y=885'
-sleep 2
+# The first session migrates the distribution layout into xfconf asynchronously.
+for attempt in {1..45}; do
+    if xfconf-query -c xfce4-panel -p /panels/panel-1/position >/dev/null 2>&1 && xfconf-query -c xfce4-panel -p /panels/panel-2/position >/dev/null 2>&1; then break; fi
+    sleep 1
+done
+sleep 1
 export SALATI_TEST_XFCE=1
 /usr/bin/python3 smoke_desktop.py

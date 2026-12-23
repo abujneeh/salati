@@ -57,10 +57,16 @@ jobs:
           python -m unittest -v test_panel test_sa test_world test_regions test_banner test_adhkar test_iqama
       - run: |
           python -m PyInstaller --noconfirm --windowed --name Salati --icon Salati.png --osx-bundle-identifier io.github.abujneeh.salati --add-data 'sa_data:sa_data' --add-data 'places.zip:.' --add-data 'adhan_audio:adhan_audio' --add-data 'Salati.png:.' --add-data 'prayer_day.png:.' --add-data 'prayer_background.png:.' --add-data 'Tajawal-Bold.ttf:.' --add-data 'OFL.txt:.' --collect-all certifi main.py
+          version=$(python -c 'from release_config import VERSION; print(VERSION)')
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" dist/Salati.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $version" dist/Salati.app/Contents/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $version" dist/Salati.app/Contents/Info.plist
+          codesign --force --sign - dist/Salati.app
+          codesign --verify dist/Salati.app
           dist/Salati.app/Contents/MacOS/Salati --location > boot.log 2>&1 &
           pid=$!
           sleep 5
           if ! kill -0 "$pid"; then cat boot.log; exit 1; fi
+          screencapture -x mac-preview.png || true
           kill "$pid"
           ditto -c -k --keepParent dist/Salati.app Salati-macOS.zip
           unzip -tq Salati-macOS.zip
@@ -68,3 +74,8 @@ jobs:
         with:
           name: ${{ matrix.os }}
           path: Salati-macOS.zip
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('mac-preview.png') != ''
+        with:
+          name: screen-${{ matrix.os }}
+          path: mac-preview.png

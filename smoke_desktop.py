@@ -46,15 +46,23 @@ def run():
             import time
             # Locate the green/gold Salati icon in the Xfce notification area.
             frame=ImageGrab.grab().convert("RGB")
-            marks=[(x,y) for y in range(850,900) for x in range(1050,1420)
+            marks=[(x,y) for y in range(850,900) for x in range(1200,1420)
                    for r,g,b in [frame.getpixel((x,y))] if g>r+22 and g>b+6 and 30<g<140]
             print("Icon pixels",len(marks),marks[:2],marks[-2:],flush=True)
             if marks:
-                x,y=marks[len(marks)//2]
+                x=sum(x for x,y in marks)//len(marks)
+                y=sum(y for x,y in marks)//len(marks)
                 subprocess.run(["xdotool","mousemove",str(x),str(y),"click","1"],check=True)
                 root.after(700,root.quit)
                 root.mainloop()
                 ImageGrab.grab().save("panel-menu.png")
+                subprocess.run(["xdotool","key","Escape"],check=True)
+                root.after(300,root.quit)
+                root.mainloop()
+                subprocess.run(["xdotool","click","3"],check=True)
+                root.after(800,root.quit)
+                root.mainloop()
+                ImageGrab.grab().save("panel-right.png")
                 subprocess.run(["xdotool","key","Escape"],check=True)
         d.hide()
         d.restore()

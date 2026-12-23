@@ -5,6 +5,9 @@ import auto_location as a
 from pathlib import Path
 class LocationTests(unittest.TestCase):
  def setUp(self):
+  # Collect the previous fixture's Tcl objects on their owning thread.
+  import gc
+  gc.collect()
   folder=Path(self.enterContext(tempfile.TemporaryDirectory()))
   self.enterContext(patch.multiple(m,APP_DIR=folder,SETTINGS_FILE=folder/'test.json'))
   self.enterContext(patch.object(m.PrayerDesk,'fetch_today'))
@@ -16,7 +19,7 @@ class LocationTests(unittest.TestCase):
   self.errors=[]
   self.root.report_callback_exception=lambda *e:self.errors.append(str(e))
  def wait(self):
-  self.root.after(600,self.root.quit)
+  self.root.after(1500,self.root.quit)
   self.root.mainloop()
   self.assertFalse(self.errors)
  def test_denied(self):

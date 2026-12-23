@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, macos-26]
+        os: [macos-15-intel, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
@@ -53,7 +53,7 @@ jobs:
       - run: python -m pip install pillow tzdata tzlocal pyobjc-framework-Cocoa pyinstaller certifi
       - run: |
           python smoke_desktop.py
-          python -m unittest test_panel test_sa test_world test_regions test_banner test_adhkar test_iqama
+          python -m unittest -v test_panel test_sa test_world test_regions test_banner test_adhkar test_iqama
       - run: |
           python -m PyInstaller --noconfirm --windowed --name Salati --icon Salati.png --osx-bundle-identifier io.github.abujneeh.salati --add-data 'sa_data:sa_data' --add-data 'places.zip:.' --add-data 'adhan_audio:adhan_audio' --add-data 'Salati.png:.' --add-data 'prayer_day.png:.' --add-data 'prayer_background.png:.' --add-data 'Tajawal-Bold.ttf:.' --add-data 'OFL.txt:.' --collect-all certifi main.py
           dist/Salati.app/Contents/MacOS/Salati --location > boot.log 2>&1 &

@@ -30,6 +30,12 @@ class WindowTest(unittest.TestCase):
         self.assertFalse(self.errors)
 
     def choose(self, box, index):
+        # Aqua ignores synthetic selection events on collapsed controls.
+        if m.sys.platform=="darwin":
+            a=self.app
+            if box is a.language_box:a._toggle_card("appearance",True)
+            elif any(box is field[2] for field in a.iq_fields.values()):a._toggle_card("iqama",True)
+            self.root.update()
         box.current(index)
         box.event_generate("<<ComboboxSelected>>")
         self.root.update()

@@ -1,0 +1,9 @@
+بيانات المدن والبلدات مستقلة عن كود البرنامج.
+cities.json — https://github.com/homaily/Saudi-Arabia-Regions-Cities-and-Districts/blob/master/json/cities.json
+Original and derived city data (directory.json and coordinate columns of check.csv): GPL-2.0, see LICENSE. Rebuild via python build_sa.py.
+Original Salati geographic records: GeoNames (https://www.geonames.org/), CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ . Names, joins, disambiguation and spelling corrections made locally.
+governorates.txt: transcription of administrative facts, normalized spellings, first entry in each line is the seat, then the governorates. Source: NCAR 1448 AH.
+https://ncar.gov.sa/api/index.php/resource/eyJpdiI6IlJleE1yQldia1dDdDZ0MWV3YzdhUFE9PSIsInZhbHVlIjoiRGVuMjdLNzc3bFZLL0Vza3hLRS9Ddz09IiwibWFjIjoiZmM2NjRmNTAyMzRlMmYyNWQzNjAwMDBiMjg0ZTU4NDY4YzFjYjU3MjgwYzcwMGMyODcxMTY1OGQ4ZDAyZmQ1YiIsInRhZyI6IiJ9/RegionIndexFile/FilePath
+PDF pages 7, 25, 31, 36, 43, 49, 55, 59, 64, 67, 71, 75, 78.
+وادي الفرع https://alapn.com/hadira/wadi-al-far-madina
+البيضاء نقطة تقريبية في نطاق المحافظة عند مطار الملك فهد من GeoNames. https://saudipedia.com/محافظة-البيضاء

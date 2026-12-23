@@ -3,6 +3,7 @@ import asyncio,json,math,urllib.request,zipfile
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import tzlocal
+import sa_directory
 
 def pc_zone():
     try:
@@ -42,7 +43,7 @@ def nearest(lat,lon,code=None,name=None):
     with zipfile.ZipFile(Path(__file__).with_name('places.zip')) as z:
         for cc,_,country in json.loads(z.read('index')):
             if code and code!=cc:continue
-            for city,(_,point) in json.loads(z.read(cc)).items():
+            for city,(_,point) in (sa_directory.data()[0] if cc=="SA" else json.loads(z.read(cc))).items():
                 if not point:continue
                 y,x,zone=point
                 if abs(y-lat)>1.0:continue

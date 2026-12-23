@@ -17,7 +17,11 @@ from zoneinfo import ZoneInfo
 import auto_location
 import adhkar
 import home_view
-import salati_windows as desktop
+if sys.platform=="win32":
+    import salati_windows as desktop
+else:
+    import salati_posix as desktop
+import sa_directory
 import glass_banner
 import reminder_audio
 
@@ -33,10 +37,10 @@ except ImportError:  # pragma: no cover - the bundled EXE includes Pillow
 try:
     import winsound
 except ImportError:  # pragma: no cover - Windows is the target platform
-    winsound = None
+    winsound = None if sys.platform=="win32" else desktop.audio
 
 
-APP_DIR = Path.home() / "AppData" / "Local" / "PrayerDesk"
+APP_DIR = Path.home() / "AppData" / "Local" / "PrayerDesk" if sys.platform=="win32" else desktop.APP_DIR
 SETTINGS_FILE = APP_DIR / "settings.json"
 API_ROOT = "https://api.aladhan.com/v1/timingsByCity"
 
@@ -65,6 +69,7 @@ import zipfile,unicodedata
 from functools import lru_cache
 
 def read_places(key):
+    if key=="SA": return sa_directory.data()[0]
     with zipfile.ZipFile(Path(__file__).with_name("places.zip")) as archive:
         return json.loads(archive.read(key))
 
@@ -79,11 +84,16 @@ def normalized(name):
 def directory(code):
     rows = read_places(code) if code else {}
     cities = {ar: en for en,(ar,point) in rows.items()}
+    if code=="SA":
+        entries=[(normalized(ar),normalized(en),ar,en) for ar,en in cities.items()]
+        for en,alts in sa_directory.data()[1].items():
+            entries.extend((normalized(a),normalized(en),rows[en][0],en) for a in alts)
+        return cities, rows, entries
     return cities, rows, [(normalized(ar), normalized(en),ar,en) for ar,en in cities.items()]
 
 def matches(entries, query, arabic):
     q = normalized(query)
-    return [a if arabic else e for x,y,a,e in entries if q in x or q in y]
+    return list(dict.fromkeys(a if arabic else e for x,y,a,e in entries if q in x or q in y))
 
 
 METHODS_EN = {ar: en for en, ar in METHOD_ALIASES.items()}
@@ -358,7 +368,7 @@ class PrayerDesk:
         self.root.title("صلاتي")
         self.root.geometry("980x680")
         self.root.minsize(820, 600)
-        if not start_hidden:
+        if not start_hidden and sys.platform=="win32":
             self.root.state("zoomed")
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
@@ -424,7 +434,7 @@ class PrayerDesk:
             self.root.after(180, lambda: self.find_location() if self.auto_place.get() and not self.loc_seq else None)
         else:
             self.fetch_today()
-        if not start_hidden:
+        if not start_hidden and sys.platform=="win32":
             self.root.after(120, lambda: self.root.state("zoomed") if self.root.state()=="normal" else None)
         self.root.after(1000, self.tick)
 
@@ -722,6 +732,9 @@ class PrayerDesk:
 
         # Keep every settings and home control reachable when the window is short.
         self.root.bind_all("<MouseWheel>", self._settings_wheel)
+        if sys.platform.startswith("linux"):
+            self.root.bind_all("<Button-4>",self._settings_wheel)
+            self.root.bind_all("<Button-5>",self._settings_wheel)
         self.main_canvas = Canvas(left, bg=self.colors["bg"], highlightthickness=0, bd=0)
         self.main_scrollbar = ttk.Scrollbar(left, orient="vertical", command=self.main_canvas.yview)
         self.main_canvas.configure(yscrollcommand=self.main_scrollbar.set)
@@ -827,13 +840,13 @@ class PrayerDesk:
     def translate_background(self, rtl):
         anchor = "e" if rtl else "w"
         self.startup_box.configure(anchor=anchor, state="normal" if self.startup_available else "disabled",
-            text="تشغيل صلاتي في الخلفية مع ويندوز" if rtl else "Start Salati in the background when I sign in")
+            text="تشغيل صلاتي في الخلفية عند تسجيل الدخول" if rtl else "Start Salati in the background when I sign in")
         self.keep_running_box.configure(anchor=anchor,
             text="إبقاء صلاتي في الخلفية عند إغلاق النافذة" if rtl else "Keep Salati running when I close the window")
         hint = ("افتح صلاتي من أيقونته بجانب الساعة. لإيقاف التنبيهات، اختر «خروج كامل»." if rtl else
                 "Open Salati from its tray icon. Choose Exit Salati to stop reminders.")
         if not self.startup_available and not desktop.packaged():
-            hint = "تعذّرت قراءة إعداد بدء التشغيل في ويندوز." if rtl else "Unable to read Windows startup settings."
+            hint = "تعذّرت قراءة إعداد بدء التشغيل." if rtl else "Unable to read startup settings."
         self.background_hint.configure(text=hint, anchor=anchor, justify="right" if rtl else "left")
 
     def build_iqama(self, parent):
@@ -1071,6 +1084,8 @@ class PrayerDesk:
 
     def _settings_wheel(self, event):
         canvas = self.settings_canvas if self.current_page == "settings" else self.main_canvas
+        if getattr(event,"num",0) in (4,5):
+            event.delta=120 if event.num==4 else -120
         if event.delta:
             steps = max(1, abs(event.delta) // 120)
             canvas.yview_scroll(-steps if event.delta > 0 else steps, "units")
@@ -1149,6 +1164,8 @@ class PrayerDesk:
         query = self.city.get().strip()
         if query in cities or query in rows:
             query = ""
+        if info.get("code")=="SA":
+            query=sa_directory.clean(query)
         self.city_box["values"] = matches(entries, query, self.language.get()=="ar")
 
     def update_city_options(self, event=None):
@@ -1208,7 +1225,7 @@ class PrayerDesk:
             return city
         if city in cities:
             return cities[city]
-        q = normalized(city)
+        q = normalized(sa_directory.clean(city) if self.country_info().get("code")=="SA" else city)
         return next((e for x,y,a,e in entries if q in (x,y)), city)
 
     def method_key(self) -> str:
@@ -1321,6 +1338,9 @@ class PrayerDesk:
             ("counter","عرض الصلاة القادمة في شريط المهام","Show next prayer by the taskbar"),
             ("remaining","عرض الوقت المتبقي للصلاة القادمة","Show time remaining"),
             ("hide_full","إخفاء العداد عند ملء الشاشة","Hide during full-screen games and apps")]:
+            if key=="hide_full" and sys.platform!="win32":
+                self.flag_boxes[key].pack_forget()
+                continue
             self.flag_boxes[key].configure(text=ar if rtl else en,anchor="e" if rtl else "w")
         self.auto_box.configure(anchor="e" if rtl else "w",
             text="البحث تلقائيًا عن التحديثات وإشعاري عند توفرها" if rtl else "Check for updates automatically and notify me")
@@ -1430,7 +1450,7 @@ class PrayerDesk:
         if self.locating:
             text="جارٍ تحديد موقع الجهاز…" if ar else "Detecting your location…"
         elif self.loc_error:
-            hint=text="تعذّر التحديد. فعّل موقع ويندوز أو اختر مدينتك يدويًا." if ar else "Enable Windows location or select your city manually."
+            hint=text="تعذّر التحديد. اختر مدينتك يدويًا أو اسمح بالتقدير عبر الإنترنت." if ar else "Select a city manually or allow IP estimation."
         elif self.auto_place.get() and self.settings.get("city"):
             country=self.settings.get("country","")
             town=self.settings["city"]
@@ -1459,8 +1479,8 @@ class PrayerDesk:
     def ask_ip(self):
         ar=self.language.get()=="ar"
         return messagebox.askyesno("صلاتي" if ar else "Salati",
-            "تعذّر تحديد موقع ويندوز. هل تسمح بتقدير المدينة عبر ipwho.is؟ ستطّلع الخدمة على عنوان الإنترنت العام وقد تخطئ مع VPN. يمكنك إلغاء الإذن من الإعدادات." if ar else
-            "Allow ipwho.is to estimate your city when Windows location is unavailable? It sees your public IP and VPNs may affect accuracy. You can turn this off in settings.",parent=self.root)
+            "تعذّر تحديد الموقع تلقائيًا. هل تسمح بتقدير المدينة عبر ipwho.is؟ ستطّلع الخدمة على عنوان الإنترنت العام وقد تخطئ مع VPN. يمكنك إلغاء الإذن من الإعدادات." if ar else
+            "Allow ipwho.is to estimate your city when device location is unavailable? It sees your public IP and VPNs may affect accuracy. You can turn this off in settings.",parent=self.root)
 
     def location_switch(self):
         if self.auto_place.get():self.find_location()
@@ -1575,7 +1595,7 @@ class PrayerDesk:
                 desktop.set_startup_value(command)
             except OSError as exc:
                 self._toggle_card("background", True)
-                msg = "تعذّر تغيير التشغيل مع ويندوز" if self.language.get()=="ar" else "Unable to change Windows startup"
+                msg = "تعذّر تغيير التشغيل عند تسجيل الدخول" if self.language.get()=="ar" else "Unable to change startup"
                 messagebox.showerror(self.root.title(), f"{msg}\n{exc}")
                 return
         try:
@@ -2108,7 +2128,7 @@ if __name__ == "__main__":
     start_hidden = "--background" in sys.argv[1:]
     event = desktop.instance(activate=not start_hidden)
     if event is None:sys.exit(0)
-    if not desktop.packaged():
+    if sys.platform=="win32" and not desktop.packaged():
         desktop.ct.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Salati.Desktop")
     root = Tk()
     app = PrayerDesk(root, start_hidden=start_hidden)

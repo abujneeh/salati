@@ -4,7 +4,8 @@ from ctypes import wintypes as wt
 from pathlib import Path
 import os
 import queue, subprocess,sys,threading
-import winreg
+if sys.platform=="win32":
+    import winreg
 from tkinter import messagebox
 from PIL import Image
 
@@ -13,15 +14,17 @@ from datetime import datetime
 from urllib.error import HTTPError
 import tkinter as tk
 from tkinter.scrolledtext import ScrolledText
-from taskbar import Counter
+if sys.platform=="win32":
+    from taskbar import Counter
 from release_config import VERSION, REPOSITORY
 ASSETS=Path(__file__).resolve().parent
-kernel=ct.WinDLL("kernel32",use_last_error=True)
-kernel.CreateEventW.restype=wt.HANDLE
-kernel.CreateEventW.argtypes=(ct.c_void_p,wt.BOOL,wt.BOOL,wt.LPCWSTR)
-kernel.SetEvent.argtypes=(wt.HANDLE,)
-kernel.CloseHandle.argtypes=(wt.HANDLE,)
-kernel.WaitForSingleObject.argtypes=(wt.HANDLE,wt.DWORD)
+if sys.platform=="win32":
+    kernel=ct.WinDLL("kernel32",use_last_error=True)
+    kernel.CreateEventW.restype=wt.HANDLE
+    kernel.CreateEventW.argtypes=(ct.c_void_p,wt.BOOL,wt.BOOL,wt.LPCWSTR)
+    kernel.SetEvent.argtypes=(wt.HANDLE,)
+    kernel.CloseHandle.argtypes=(wt.HANDLE,)
+    kernel.WaitForSingleObject.argtypes=(wt.HANDLE,wt.DWORD)
 def packaged():
     size=wt.UINT()
     return kernel.GetCurrentPackageFullName(ct.byref(size),None)==122
@@ -68,7 +71,7 @@ class Desktop:
         self.app=app
         self.root=app.root
         self.event=event
-        self.store=packaged()
+        self.store=sys.platform=="win32" and packaged()
         self.closing = False
         self.exit_requested = threading.Event()
         self.cancelled = threading.Event()
@@ -81,14 +84,20 @@ class Desktop:
         self.tip=False
         self.q=queue.SimpleQueue()
         self.icon=None
-        self.root.iconbitmap(default=str(ASSETS/'Salati.ico'))
+        self.window_icon()
         self.root.protocol("WM_DELETE_WINDOW",self.close_window)
         self.root.after(200,self.pump)
         self.root.after(500,self.start_icon)
-        self.counter=Counter(app)
+        self.counter=self.make_counter(app)
         self.schedule=None
         self.plan(12000)
         self.render()
+
+    def make_counter(self,app):
+        return Counter(app)
+
+    def window_icon(self):
+        self.root.iconbitmap(default=str(ASSETS/'Salati.ico'))
 
     def text(self,ar,en):
         return ar if self.ar else en
@@ -324,7 +333,7 @@ class Desktop:
             if code==404:
                 self.status=self.text("لم يُعثر على إصدار مستقر منشور أو تعذّر الوصول للمستودع.","No published stable release found or repository unavailable.")
             elif code=="invalid":
-                self.status=self.text("بيانات الإصدار أو ملف التثبيت غير مكتملة.","Invalid release data or missing verified installer.")
+                self.status=self.text("بيانات الإصدار أو ملف التثبيت غير مكتملة.","Invalid release data or missing verified installer.") if sys.platform=="win32" else self.text("لا يوجد إصدار موثّق لهذا النظام في آخر نشر.","No verified build for this system in the latest release.")
             elif code:
                 self.status+=f" (HTTP {code})"
         self.render()

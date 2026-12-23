@@ -1,0 +1,54 @@
+name: Desktop verification
+on:
+  push:
+    branches: ['preview/desktop-153']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-ayatanaappindicator3-0.1 python3-tk python3-pil.imagetk python3-tzlocal xvfb xauth dbus-x11 fonts-noto-core libnotify-bin pulseaudio-utils
+      - run: |
+          export LANG=C.UTF-8
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" /usr/bin/python3 smoke_desktop.py
+          xvfb-run -a /usr/bin/python3 -m unittest test_panel test_sa test_world test_regions
+      - run: |
+          chmod +x Salati.sh
+          mkdir Salati
+          cp -r Salati.sh *.py sa_data *.png places.zip *.ttf *.txt LICENSE adhan_audio Salati/
+          zip -qr Salati-Linux.zip Salati
+          unzip -tq Salati-Linux.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Linux
+          path: Salati-Linux.zip
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install pillow tzdata tzlocal pyobjc-framework-Cocoa pyinstaller certifi
+      - run: |
+          python smoke_desktop.py
+          python -m unittest test_panel test_sa test_world test_regions
+      - run: |
+          python -m PyInstaller --noconfirm --windowed --name Salati --icon Salati.png --osx-bundle-identifier io.github.abujneeh.salati --add-data 'sa_data:sa_data' --add-data 'places.zip:.' --add-data 'adhan_audio:adhan_audio' --add-data 'Salati.png:.' --add-data 'prayer_day.png:.' --add-data 'prayer_background.png:.' --add-data 'Tajawal-Bold.ttf:.' --add-data 'OFL.txt:.' --collect-all certifi main.py
+          ditto -c -k --keepParent dist/Salati.app Salati-macOS.zip
+          unzip -tq Salati-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macOS
+          path: Salati-macOS.zip

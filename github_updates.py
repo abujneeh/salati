@@ -1,6 +1,7 @@
 """Stable public GitHub releases for the standalone Windows build."""
 from dataclasses import dataclass
 import hashlib
+import sys
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ from urllib.request import build_opener, HTTPRedirectHandler, Request
 from release_config import VERSION
 
 MAX_SIZE = 192 * 1024 * 1024
-ASSET = "Salati-Setup.exe"
+ASSET = {"darwin":"Salati-macOS.zip","linux":"Salati-Linux.zip"}.get(sys.platform,"Salati-Setup.exe")
 
 
 def repository(value):
@@ -84,7 +85,7 @@ class GitHubRedirect(HTTPRedirectHandler):
 
 
 def _get(url, accept):
-    req = Request(url, headers={"User-Agent": "Salati-Windows/" + VERSION, "Accept": accept})
+    req = Request(url, headers={"User-Agent": "Salati-"+sys.platform+"/" + VERSION, "Accept": accept})
     return build_opener(GitHubRedirect).open(req, timeout=18)
 
 
@@ -95,6 +96,9 @@ def check(repo, *, metadata=False):
     if len(raw) > 2_000_000:
         raise ValueError("Response too large")
     data = json.loads(raw)
+    if sys.platform!="win32" and isinstance(data,dict) and not any(
+        isinstance(a,dict) and a.get("name")==ASSET for a in data.get("assets",[])):
+        raise ValueError("No release for this platform")
     release = parse_release(repo, data)
     if not metadata:
         return release

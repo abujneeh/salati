@@ -7,7 +7,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=projection_data+[('Salati.ico','.'),('Salati.png','.'),('places.zip', '.'), ('adhan_audio', 'adhan_audio'), ('prayer_background.png', '.'), ('prayer_day.png', '.'), ('Tajawal-Bold.ttf', '.'), ('OFL.txt', '.')],
+    datas=projection_data+[('Salati.ico','.'),('Salati.png','.'),('places.zip', '.'), ('sa_data','sa_data'), ('adhan_audio', 'adhan_audio'), ('prayer_background.png', '.'), ('prayer_day.png', '.'), ('Tajawal-Bold.ttf', '.'), ('OFL.txt', '.')],
     hiddenimports=["winrt.windows.foundation","winrt.windows.foundation.collections","winrt.windows.devices.geolocation","winrt.runtime._internals",'pystray._win32'],
     hookspath=[],
     hooksconfig={},

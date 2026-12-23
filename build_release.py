@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent
 SOURCES = ("*.py", "*.spec", "*.iss", "*.txt", "*.md", "*.bat", "*.ps1", "*.png", "*.ico",
            "*.ttf", "places.zip", "LICENSE", ".gitignore", ".github/workflows/*.yml",
            "build/notices/*", "build/store/*.xml", "build/store/*.cs", "build/store/Assets/*.png",
-           "adhan_audio/*.wav")
+           "adhan_audio/*.wav","sa_data/*","*.sh","*.desktop")
 
 
 def files(base):
@@ -89,3 +89,4 @@ if __name__ == "__main__":
     parser.add_argument("--iscc", default="ISCC.exe")
     args = parser.parse_args()
     build(args.tag, args.repo, args.iscc)
+

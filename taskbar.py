@@ -16,6 +16,8 @@ user.GetWindowRect.argtypes=[w.HWND,c.POINTER(w.RECT)]
 user.GetForegroundWindow.restype=w.HWND
 user.GetParent.restype=w.HWND
 user.GetParent.argtypes=[w.HWND]
+user.SetWindowLongPtrW.restype=c.c_ssize_t
+user.SetWindowLongPtrW.argtypes=[w.HWND,c.c_int,c.c_ssize_t]
 user.SetWindowPos.argtypes=[w.HWND,w.HWND,c.c_int,c.c_int,c.c_int,c.c_int,w.UINT]
 
 class Monitor(c.Structure):
@@ -229,6 +231,15 @@ def below(hwnd,bar):
     return False
 
 
+def attach(hwnd,bar):
+    """Let the taskbar own this window.
+
+    Start lifts the taskbar into a layer above every topmost window, so a counter that
+    is only topmost ends up under it. Owned windows move between layers with their owner.
+    """
+    user.SetWindowLongPtrW(w.HWND(hwnd),-8,bar)
+
+
 def rounded_window(hwnd,width,height,radius):
     region=gdi.CreateRoundRectRgn(0,0,width+1,height+1,radius*2,radius*2)
     # Ownership transfers to Windows only on success.
@@ -281,6 +292,7 @@ class Counter:
     def __init__(self,app):
         self.app=app
         self.waiting=None
+        self.hidden={}
         self.windows={}
         self.popup=None
         self.key=None
@@ -296,6 +308,8 @@ class Counter:
             self.app.root.after_cancel(self.waiting)
             self.waiting=None
         self.dismiss()
+        while self.hidden:
+            self.hidden.popitem()[1].destroy()
         for win in self.windows.values():
             win.destroy()
         self.windows.clear()
@@ -343,8 +357,18 @@ class Counter:
             h,screen,work,bar,left=info
             if prefs["hide_full"] and behind_full_screen(h,bar,screen,front):
                 covered=True
+                if h in self.windows:
+                    # Kept, not destroyed: only a window the taskbar already owns
+                    # follows it into the layer of the Start menu.
+                    if self.popup and self.open_bar==h:
+                        self.dismiss()
+                    win=self.hidden[h]=self.windows.pop(h)
+                    user.ShowWindow(w.HWND(user.GetParent(win.winfo_id())),0)
                 continue
             active.add(h)
+            if h in self.hidden:
+                win=self.windows[h]=self.hidden.pop(h)
+                user.ShowWindow(w.HWND(user.GetParent(win.winfo_id())),8)
             if h not in self.windows:
                 win=tk.Toplevel(a.root)
                 win.withdraw()
@@ -373,19 +397,21 @@ class Counter:
             if getattr(win,"placed",None)!=(xy,win.size):
                 if self.popup and self.open_bar==h:
                     self.dismiss()
-                self.place(win,xy,win.size,8)
+                self.place(win,xy,win.size,8,h)
                 win.placed=(xy,win.size)
             else:
                 # Explorer can raise its topmost taskbar after a tray interaction.
                 # Its empty area lets the pointer through, so compare the stacking order.
                 handle=user.GetParent(win.winfo_id())
-                if below(handle,h):
+                if below(handle,h) or not user.GetWindowLongW(w.HWND(handle),-20) & 8:
                     user.SetWindowPos(handle,0,0,0,0,0,0x13)
                     user.SetWindowPos(handle,-1,0,0,0,0,0x13)
         for h in set(self.windows)-active:
             if self.popup and self.open_bar==h:
                 self.dismiss()
             self.windows.pop(h).destroy()
+        for h in [h for h in self.hidden if not user.IsWindow(w.HWND(h))]:
+            self.hidden.pop(h).destroy()
         if covered and not self.waiting:
             # Appear with the taskbar instead of up to a second after it.
             self.waiting=a.root.after(150,self.check_again)
@@ -403,7 +429,7 @@ class Counter:
         tint="#d1eee8" if bg=="#f4f6fa" else "#174543"
         win.label.configure(bg=tint if hover or selected else bg,fg=accent if selected else fg)
 
-    def place(self,win,xy,size,radius):
+    def place(self,win,xy,size,radius,bar=None):
         width,height=size
         x,y=xy
         win.geometry(f"{width}x{height}+{x}+{y}")
@@ -413,9 +439,13 @@ class Counter:
                 handle=w.HWND(user.GetParent(win.winfo_id()))
                 style=user.GetWindowLongW(handle,-20)
                 user.SetWindowLongW(handle,-20,style | 0x08000000)
+                if bar:
+                    attach(handle.value,bar)
             win.deiconify()
         win.update_idletasks()
         hwnd=user.GetParent(win.winfo_id())
+        if bar:
+            attach(hwnd,bar)
         user.SetWindowPos(hwnd,-1,x,y,width,height,0x10)
         rounded_window(hwnd,width,height,radius)
 

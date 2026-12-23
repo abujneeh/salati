@@ -54,25 +54,53 @@ class X11:
                 l,t,r,b=max(l,x),max(t,y),min(r,x+w),min(b,y+h)
         return l,t,r,b
 
-    def full_screen(self):
-        """True while the focused window fills the counter's monitor."""
-        ident=(self.prop(self.root,"_NET_ACTIVE_WINDOW") or [0])[0]
-        if not ident:
-            return False
-        window=self.d.create_resource_object("window",ident)
+    def box(self,window):
+        """Window bounds on the root window, or None when it is gone."""
         try:
             g=window.get_geometry()
             at=window.translate_coords(self.root,0,0)
         except Exception:
-            return False
-        x,y=-at.x,-at.y
+            return None
+        return -at.x,-at.y,-at.x+g.width,-at.y+g.height
+
+    def kind(self,ident):
+        """"full", "panel" or "window" on the counter's monitor; None elsewhere."""
+        window=self.d.create_resource_object("window",ident)
+        found=self.box(window)
         l,t,r,b=self.monitor()
-        here=x<r and x+g.width>l and y<b and y+g.height>t
-        if self.d.intern_atom("_NET_WM_STATE_FULLSCREEN") in self.prop(window,"_NET_WM_STATE"):
-            return here
-        if self.d.intern_atom("_NET_WM_WINDOW_TYPE_DESKTOP") in self.prop(window,"_NET_WM_WINDOW_TYPE"):
+        if not found or not (found[0]<r and found[2]>l and found[1]<b and found[3]>t):
+            return None
+        states=self.prop(window,"_NET_WM_STATE")
+        if self.d.intern_atom("_NET_WM_STATE_HIDDEN") in states:
+            return None
+        types=self.prop(window,"_NET_WM_WINDOW_TYPE")
+        if self.d.intern_atom("_NET_WM_WINDOW_TYPE_DESKTOP") in types:
+            return None
+        if self.d.intern_atom("_NET_WM_WINDOW_TYPE_DOCK") in types:
+            return "panel"
+        filled=found[0]<=l and found[1]<=t and found[2]>=r and found[3]>=b
+        return "full" if filled or self.d.intern_atom("_NET_WM_STATE_FULLSCREEN") in states else "window"
+
+    def full_screen(self):
+        """True while a full-screen window hides the panel on the counter's monitor.
+
+        Opening the start menu or raising the panel over a game brings the counter back;
+        working on another monitor does not put it over the game.
+        """
+        active=(self.prop(self.root,"_NET_ACTIVE_WINDOW") or [0])[0]
+        if not active or self.kind(active) in ("window","panel"):
             return False
-        return x<=l and y<=t and x+g.width>=r and y+g.height>=b
+        desktop=self.prop(self.root,"_NET_CURRENT_DESKTOP")
+        for ident in reversed(self.prop(self.root,"_NET_CLIENT_LIST_STACKING")):
+            place=self.prop(self.d.create_resource_object("window",ident),"_NET_WM_DESKTOP")
+            if desktop and place and place[0] not in (desktop[0],0xFFFFFFFF):
+                continue
+            kind=self.kind(ident)
+            if kind=="panel":
+                return False
+            if kind=="full":
+                return True
+        return self.kind(active)=="full"
 
     def has_tray(self):
         atom=self.d.intern_atom(f"_NET_SYSTEM_TRAY_S{self.d.get_default_screen()}")
@@ -106,7 +134,7 @@ def place(work,width,height,margin=8):
 class LinuxCounter:
     def __init__(self,app):
         self.app=app
-        self.window=self.popup=None
+        self.window=self.popup=self.waiting=None
         self.text=self.key=self.next_code=None
 
     def refresh(self):
@@ -119,7 +147,14 @@ class LinuxCounter:
         except Exception:
             self.stop()
 
+    def check_again(self):
+        self.waiting=None
+        self.tick()
+
     def stop(self):
+        if self.waiting:
+            self.app.root.after_cancel(self.waiting)
+            self.waiting=None
         self.dismiss()
         if self.window:
             self.window.destroy()
@@ -135,8 +170,13 @@ class LinuxCounter:
         from ui_compat import round_corners
         prefs=self.app.committed
         found=upcoming(self.app) if prefs["counter"] else None
-        if not found or prefs["hide_full"] and screen().full_screen():
+        if not found:
             self.stop()
+            return
+        if prefs["hide_full"] and screen().full_screen():
+            self.stop()
+            # Return with the panel or the start menu, not up to a second later.
+            self.waiting=self.app.root.after(200,self.check_again)
             return
         code,self.text=found
         if self.popup and code!=self.next_code:

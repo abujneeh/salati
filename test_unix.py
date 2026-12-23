@@ -1,4 +1,5 @@
 import sys
+from types import SimpleNamespace
 import unittest
 if sys.platform == "win32":
     raise unittest.SkipTest("Linux and macOS only")
@@ -104,6 +105,20 @@ class CounterTest(WindowTest):
             a.committed["counter"] = False
             c.sync()
             self.assertIsNone(c.window)
+
+    @unittest.skipUnless(ui_compat.LINUX, "desktop counter")
+    def test_full_screen_rules(self):
+        """The start menu or panel over a game shows the counter; another monitor does not."""
+        x = panel_unix.X11.__new__(panel_unix.X11)
+        x.root = None
+        x.d = SimpleNamespace(create_resource_object=lambda _, ident: ident)
+        kinds = {1: "full", 2: "panel", 3: "window", 4: None}
+        x.kind = kinds.get
+        for active, order, hidden in [(1, [2, 1], True), (1, [1, 2], False), (3, [2, 1, 3], False), (0, [2, 1], False),
+                                      (4, [2, 1, 4], True), (4, [1, 3, 2, 4], False), (4, [3, 4], False)]:
+            props = {"_NET_ACTIVE_WINDOW": [active], "_NET_CLIENT_LIST_STACKING": order}
+            x.prop = lambda window, name: props.get(name, []) if window is None else []
+            self.assertEqual(x.full_screen(), hidden, (active, order))
 
     @unittest.skipUnless(ui_compat.MAC, "menu bar")
     def test_mac_counter(self):

@@ -1,6 +1,6 @@
 #!/bin/bash
 set -eu
-export XDG_CONFIG_HOME=$(mktemp -d)
+export XDG_CONFIG_HOME=$HOME/.config
 export XDG_CURRENT_DESKTOP=XFCE
 dir="$XDG_CONFIG_HOME/xfce4/xfconf/xfce-perchannel-xml"
 mkdir -p "$dir"

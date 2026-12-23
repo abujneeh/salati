@@ -22,6 +22,10 @@ if sys.platform=="win32":
 else:
     import salati_posix as desktop
 import sa_directory
+if sys.platform.startswith("linux"):
+    from linux_text import Label, Button, Checkbutton, Canvas, Combobox
+else:
+    Combobox=ttk.Combobox
 import glass_banner
 import reminder_audio
 
@@ -602,10 +606,10 @@ class PrayerDesk:
             return block, label
 
         city_block, self.city_label = make_field(location_form)
-        self.city_box = ttk.Combobox(city_block, textvariable=self.city, values=[], state="normal", justify="right", style="Prayer.TCombobox")
+        self.city_box = Combobox(city_block, textvariable=self.city, values=[], state="normal", justify="right", style="Prayer.TCombobox")
         self.city_box.pack(fill=X, ipady=4)
         country_block, self.country_label = make_field(location_form)
-        self.country_box = ttk.Combobox(country_block, textvariable=self.country, state="normal", justify="right", style="Prayer.TCombobox")
+        self.country_box = Combobox(country_block, textvariable=self.country, state="normal", justify="right", style="Prayer.TCombobox")
         self.country_box.pack(fill=X, ipady=4)
         self.country_box.bind("<<ComboboxSelected>>", self.update_city_options)
         self.city_box.configure(postcommand=self.filter_cities)
@@ -613,25 +617,25 @@ class PrayerDesk:
         self.country_box.bind("<Return>", self.update_city_options)
         self.country_box.bind("<FocusOut>", lambda e: self.update_city_options(e) if self.country_info() else None)
         method_block, self.method_label = make_field(location_form)
-        self.method_box = ttk.Combobox(method_block, textvariable=self.method, state="readonly", justify="right", style="Prayer.TCombobox")
+        self.method_box = Combobox(method_block, textvariable=self.method, state="readonly", justify="right", style="Prayer.TCombobox")
         self.method_box.pack(fill=X)
         self.zone_label = Label(method_block, bg=c["panel2"], fg=c["muted"], font=self._font(10))
-        self.zone_box = ttk.Combobox(method_block, state="readonly", style="Prayer.TCombobox")
+        self.zone_box = Combobox(method_block, state="readonly", style="Prayer.TCombobox")
         self.zone_box.bind("<MouseWheel>", self._settings_wheel)
         self.city_box.bind("<<ComboboxSelected>>", self.update_zone)
         self.city_box.bind("<FocusOut>", self.update_zone)
         self.city_box.bind("<Return>", self.update_zone)
         self.zone_key = None
         language_block, self.language_label = make_field(appearance_form)
-        self.language_box = ttk.Combobox(language_block, values=list(LANGUAGES.values()), state="readonly", justify="right", style="Prayer.TCombobox")
+        self.language_box = Combobox(language_block, values=list(LANGUAGES.values()), state="readonly", justify="right", style="Prayer.TCombobox")
         self.language_box.pack(fill=X)
         theme_block, self.theme_label = make_field(appearance_form)
-        self.theme_box = ttk.Combobox(theme_block, state="readonly", justify="right", style="Prayer.TCombobox")
+        self.theme_box = Combobox(theme_block, state="readonly", justify="right", style="Prayer.TCombobox")
         self.theme_box.pack(fill=X)
         self.theme_box.bind("<<ComboboxSelected>>", self.change_theme)
         lead_block, self.lead_label = make_field(prayer_card)
         lead_block.pack(fill=X,padx=18,pady=(2,6))
-        self.lead_box = ttk.Combobox(lead_block, state="readonly", justify="right", style="Prayer.TCombobox")
+        self.lead_box = Combobox(lead_block, state="readonly", justify="right", style="Prayer.TCombobox")
         self.lead_box.pack(fill=X)
         self.lead_box.bind("<<ComboboxSelected>>", self.change_lead)
         # Stop the default combobox wheel binding from changing a saved choice.
@@ -668,7 +672,7 @@ class PrayerDesk:
         self.stop_audio = Button(sound_row, command=self.stop_adhan, bg=self.colors["panel"],
                                  fg=self.colors["text"], relief="flat", font=self._font(10), cursor="hand2")
         self.stop_audio.pack(side=LEFT, ipadx=14, ipady=6)
-        self.sound_box = ttk.Combobox(sound_row, state="readonly", style="Prayer.TCombobox")
+        self.sound_box = Combobox(sound_row, state="readonly", style="Prayer.TCombobox")
         self.sound_box.pack(fill=X, expand=True, padx=8)
         self.sound_box.bind("<MouseWheel>", self._settings_wheel)
         self.sound_box.bind("<<ComboboxSelected>>", self.choose_audio)
@@ -683,7 +687,7 @@ class PrayerDesk:
         self.volume_slider.bind("<KeyRelease>", self.persist_volume)
         self.seconds_label = Label(self.banner_controls, bg=self.colors["panel2"], fg=self.colors["text"], font=self._font(10, True))
         self.seconds_label.pack(fill=X, pady=4)
-        self.seconds_box = ttk.Combobox(self.banner_controls, state="readonly", style="Prayer.TCombobox")
+        self.seconds_box = Combobox(self.banner_controls, state="readonly", style="Prayer.TCombobox")
         self.seconds_box.pack(fill=X)
         self.seconds_box.bind("<MouseWheel>", self._settings_wheel)
         self.seconds_box.bind("<<ComboboxSelected>>", self.choose_seconds)
@@ -871,7 +875,7 @@ class PrayerDesk:
             cell=Frame(grid,bg=bg)
             label=Label(cell,bg=bg,fg=c["text"],font=self._font(10,True))
             label.pack(fill=X,pady=(4,3))
-            box=ttk.Combobox(cell,state="readonly",style="Prayer.TCombobox",width=9)
+            box=Combobox(cell,state="readonly",style="Prayer.TCombobox",width=9)
             box.pack(fill=X,pady=(0,6))
             box.bind("<<ComboboxSelected>>",self.save_iqama)
             box.bind("<MouseWheel>",self._settings_wheel)
@@ -964,11 +968,11 @@ class PrayerDesk:
         for col in (0, 1):
             form.grid_columnconfigure(col, weight=1, uniform="dhikr")
         interval, self.dhikr_interval_label = make_field(form)
-        self.interval_box = ttk.Combobox(interval, textvariable=self.dhikr_interval,
+        self.interval_box = Combobox(interval, textvariable=self.dhikr_interval,
                                          values=(*range(2, 21), 30, 60), style="Prayer.TCombobox")
         self.interval_box.pack(fill=X)
         duration, self.dhikr_duration_label = make_field(form)
-        self.duration_box = ttk.Combobox(duration, state="readonly", style="Prayer.TCombobox")
+        self.duration_box = Combobox(duration, state="readonly", style="Prayer.TCombobox")
         self.duration_box.pack(fill=X)
         self.settings_field_groups.append((form, [interval, duration]))
         for box in (self.interval_box, self.duration_box):

@@ -15,7 +15,7 @@ jobs:
           persist-credentials: false
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-ayatanaappindicator3-0.1 python3-tk python3-pil.imagetk python3-tzlocal xvfb xauth dbus-x11 fonts-noto-core libnotify-bin pulseaudio-utils xfce4-panel openbox xfconf python3-pil xdotool
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-ayatanaappindicator3-0.1 python3-tk python3-pil.imagetk python3-tzlocal xvfb xauth dbus-x11 fonts-noto-core libnotify-bin pulseaudio-utils xfce4-panel openbox xfconf python3-pil xdotool libfribidi0
       - run: |
           export LANG=C.UTF-8
           dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" bash verify-linux.sh
@@ -24,11 +24,11 @@ jobs:
         if: always()
         with:
           name: Xfce
-          path: panel.png
+          path: 'panel*.png'
       - run: |
           chmod +x Salati.sh
           mkdir Salati
-          cp -r Salati.sh *.py sa_data *.png places.zip *.ttf *.txt LICENSE adhan_audio Salati/
+          cp -r Salati.sh *.py sa_data Salati.png prayer_day.png prayer_background.png places.zip *.ttf *.txt LICENSE adhan_audio Salati/
           zip -qr Salati-Linux.zip Salati
           unzip -tq Salati-Linux.zip
       - uses: actions/upload-artifact@v4

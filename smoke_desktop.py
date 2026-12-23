@@ -39,6 +39,9 @@ def run():
             from PIL import ImageGrab
             assert "12 د" in root.title()
             ImageGrab.grab().save("panel.png")
+            print(subprocess.getoutput("xfconf-query -c xfce4-panel -lv"), flush=True)
+            for name in ("systray","clock"):
+                print(subprocess.getoutput("xdotool search --name "+name+" getwindowgeometry"),flush=True)
             assert d.ready, "No status notifier connection"
         d.hide()
         d.restore()

@@ -29,6 +29,7 @@ jobs:
           chmod +x Salati.sh
           mkdir Salati
           cp -r Salati.sh *.py sa_data Salati.png prayer_day.png prayer_background.png places.zip *.ttf *.txt LICENSE adhan_audio Salati/
+          cp Linux.txt Salati/
           zip -qr Salati-Linux.zip Salati
           unzip -tq Salati-Linux.zip
       - uses: actions/upload-artifact@v4
@@ -36,7 +37,11 @@ jobs:
           name: Linux
           path: Salati-Linux.zip
   mac:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
@@ -60,5 +65,5 @@ jobs:
           unzip -tq Salati-macOS.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: macOS
+          name: ${{ matrix.os }}
           path: Salati-macOS.zip

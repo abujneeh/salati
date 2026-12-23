@@ -1,0 +1,7 @@
+صلاتي على Ubuntu 24.04 وواجهات Xfce
+ثبّت الاعتماديات التالية من مستودعات التوزيعة ثم شغّل Salati.sh بحسابك العادي.
+sudo apt install python3-gi gir1.2-ayatanaappindicator3-0.1 python3-tk python3-pil.imagetk python3-tzlocal libfribidi0 fonts-noto-core libnotify-bin pulseaudio-utils
+chmod +x Salati.sh
+./Salati.sh
+
+اختر المدينة من الإعدادات أو اسمح بتقديرها عبر الإنترنت. يظهر وقت الصلاة في عنوان النافذة وعلى زرها عند استخدام لوحة تعرض عناوين النوافذ. اضغط أيقونة صلاتي في منطقة المؤشرات لعرض أوقات اليوم. إذا أخفت اللوحة النص بجانب الأيقونة، أظهر أسماء النوافذ في إعدادات اللوحة. في GNOME قد تحتاج إلى امتداد AppIndicator. لا يتحكم التطبيق بموضع لوحة النظام.

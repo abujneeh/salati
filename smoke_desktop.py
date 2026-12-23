@@ -43,6 +43,19 @@ def run():
             for name in ("systray","clock"):
                 print(subprocess.getoutput("xdotool search --name "+name+" getwindowgeometry"),flush=True)
             assert d.ready, "No status notifier connection"
+            import time
+            # Locate the green/gold Salati icon in the Xfce notification area.
+            frame=ImageGrab.grab().convert("RGB")
+            marks=[(x,y) for y in range(850,900) for x in range(1050,1420)
+                   for r,g,b in [frame.getpixel((x,y))] if g>r+22 and g>b+6 and 30<g<140]
+            print("Icon pixels",len(marks),marks[:2],marks[-2:],flush=True)
+            if marks:
+                x,y=marks[len(marks)//2]
+                subprocess.run(["xdotool","mousemove",str(x),str(y),"click","1"],check=True)
+                root.after(700,root.quit)
+                root.mainloop()
+                ImageGrab.grab().save("panel-menu.png")
+                subprocess.run(["xdotool","key","Escape"],check=True)
         d.hide()
         d.restore()
         a.committed['counter']=False

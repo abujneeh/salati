@@ -424,6 +424,8 @@ class Counter:
                 handle=w.HWND(user.GetParent(win.winfo_id()))
                 style=user.GetWindowLongW(handle,-20)
                 user.SetWindowLongW(handle,-20,style | 0x08000000)
+                if bar:
+                    attach(handle.value,bar)
             win.deiconify()
         win.update_idletasks()
         hwnd=user.GetParent(win.winfo_id())

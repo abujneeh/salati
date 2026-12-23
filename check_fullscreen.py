@@ -45,6 +45,9 @@ def main():
         root=root, committed={"counter": True, "hide_full": True, "remaining": True},
         timings={"Fajr": "05:00"}, tomorrow=None, language=SimpleNamespace(get=lambda: "ar"),
         now_for_location=lambda: datetime.now().astimezone(), next_prayer=lambda: ("Isha", "العشاء", target))
+    if len(sys.argv) > 2:
+        # The build machine's left-to-right taskbar has its free space on the left.
+        tb.anchor = lambda info, width, height: (info[3][0]+8, info[3][1]+(info[3][3]-info[3][1]-height)//2)
     counter = tb.Counter(app)
 
     def loop():

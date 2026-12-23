@@ -512,13 +512,13 @@ class PrayerDesk:
                 ImageDraw.Draw(badge).text((13,12),char,font=face,fill=self.colors["text"],anchor="mm")
             except OSError:
                 self._draw_nav_icon(ImageDraw.Draw(badge),key)
-            self.nav_icons[key]=ImageTk.PhotoImage(badge)
+            self.nav_icons[key]=ImageTk.PhotoImage(badge,master=self.root)
         pin=Image.new("RGBA",(24,26))
         brush=ImageDraw.Draw(pin)
         brush.ellipse((3,1,20,18),fill=gold)
         brush.polygon([(4,13),(19,13),(12,24)],fill=gold)
         brush.ellipse((8,6,15,13),fill=bg)
-        self.pin=ImageTk.PhotoImage(pin)
+        self.pin=ImageTk.PhotoImage(pin,master=self.root)
         self.subtitle_label.configure(image=self.pin,padx=7)
         Frame(self.root,bg=gold,height=1).pack(fill=X,padx=34)
 

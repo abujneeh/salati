@@ -1,11 +1,11 @@
 name: Check Salati on every system
 on:
   push:
-    branches: ['claude/**']
+    branches: ['claude/**', '!claude/shots-**']
   pull_request:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: platforms-${{ github.ref }}
   cancel-in-progress: true
@@ -42,6 +42,13 @@ jobs:
           sudo dpkg -i dist/Salati-Linux-amd64.deb
           salati & sleep 14; import -window root shots/package-deb.png; pgrep -f /opt/salati/Salati || pgrep -x salati; pkill -i salati; sleep 2
           APPIMAGE_EXTRACT_AND_RUN=1 dist/Salati-Linux-x86_64.AppImage & sleep 18; import -window root shots/package-appimage.png; pgrep -f app/Salati; pkill -i salati || true
+      - name: Keep the screenshots on a review branch
+        if: always() && github.event_name == 'push'
+        env: {GH_TOKEN: '${{ github.token }}', KEEP: 'claude/shots-linux'}
+        run: |
+          cd shots && git init -q && git add -A
+          git -c user.name=checks -c user.email=checks@users.noreply.github.com commit -qm "Screenshots" 
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/$KEEP"
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: linux-shots, path: shots}
@@ -51,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel]
+        os: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -79,6 +86,13 @@ jobs:
           screencapture -x shots/package.png
           pgrep -f Salati.app/Contents/MacOS/Salati
           cat "$HOME/Library/Application Support/Salati/settings.json" | head -5
+      - name: Keep the screenshots on a review branch
+        if: always() && github.event_name == 'push'
+        env: {GH_TOKEN: '${{ github.token }}', KEEP: 'claude/shots-${{ matrix.os }}'}
+        run: |
+          cd shots && git init -q && git add -A
+          git -c user.name=checks -c user.email=checks@users.noreply.github.com commit -qm "Screenshots" 
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/$KEEP"
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: 'shots-${{ matrix.os }}', path: shots}

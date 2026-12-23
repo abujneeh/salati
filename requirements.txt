@@ -4,6 +4,7 @@ six==1.17.0
 tzdata==2026.6
 typing-extensions==4.16.0
 tzlocal==5.4.5
+certifi; sys_platform != "win32"
 python-bidi==0.4.2; sys_platform == "linux"
 python-xlib==0.33; sys_platform == "linux"
 winrt-runtime==4.2.1; sys_platform == "win32"

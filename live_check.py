@@ -114,5 +114,5 @@ if __name__ == "__main__":
     import tkinter.font
     sys.argv = sys.argv[:1]
     main()
-    print((OUT / "report.json").read_text(encoding="utf-8"))
+    print((OUT / "report.json").read_text(encoding="utf-8"), flush=True)
     os._exit(0)

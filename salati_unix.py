@@ -19,6 +19,10 @@ if MAC:
 else:
     DATA = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "salati"
 LABEL = "io.github.abujneeh.salati"
+if getattr(sys, "frozen", False):
+    # A standalone build cannot rely on the certificate folder of the machine that built it.
+    import certifi
+    os.environ.setdefault("SSL_CERT_FILE", certifi.where())
 
 
 def packaged():
@@ -137,6 +141,7 @@ def set_startup_value(command):
 def clean_environment():
     """System programs must not load the libraries bundled with Salati."""
     env = dict(os.environ)
+    env.pop("SSL_CERT_FILE", None)
     for name in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH"):
         original = env.pop(name + "_ORIG", None)
         env.pop(name, None)

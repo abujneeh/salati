@@ -9,7 +9,7 @@ a = Analysis(
     datas=[(name, ".") for name in ("Salati.ico", "Salati.png", "Salati-logo.png", "places.zip", "prayer_background.png",
                                     "prayer_day.png", "Tajawal-Bold.ttf", "OFL.txt", "Vazirmatn-Regular.ttf", "Vazirmatn-Bold.ttf")]
           + [("adhan_audio", "adhan_audio"), ("build/notices", "notices")],
-    hiddenimports=["PIL._tkinter_finder", "PIL._imagingtk"] + (["pystray._darwin"] if MAC else ["pystray._xorg", "bidi.algorithm", "Xlib.ext.shape", "Xlib.ext.randr"]),
+    hiddenimports=["certifi", "PIL._tkinter_finder", "PIL._imagingtk"] + (["pystray._darwin"] if MAC else ["pystray._xorg", "bidi.algorithm", "Xlib.ext.shape", "Xlib.ext.randr"]),
     excludes=["winrt", "gi", "numpy"],
 )
 exe = EXE(PYZ(a.pure), a.scripts, exclude_binaries=True, name="Salati", console=False, upx=False)

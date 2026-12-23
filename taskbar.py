@@ -254,9 +254,25 @@ def caption(name,minutes,ar,remaining):
         return f"{name}  |  باقي {span}"
     return f"{name}  |  {h}h {m:02d}m left" if h else f"{name}  |  {m} min left"
 
+def behind_full_screen(bar_window,bar,screen,front):
+    """Follow the taskbar: hidden under a full-screen app, shown when it returns.
+
+    Windows drops the taskbar's topmost style under a full-screen app and restores it
+    when the Windows key opens Start, whose own window also spans the whole screen.
+    """
+    if user.GetWindowLongW(w.HWND(bar_window),-20) & 8:
+        return False
+    if covers(front,screen):
+        return True
+    point=w.POINT((bar[0]+bar[2])//2,(bar[1]+bar[3])//2)
+    over=user.GetAncestor(user.WindowFromPoint(point),2)
+    return bool(over and over!=bar_window and covers(bounds(over),screen))
+
+
 class Counter:
     def __init__(self,app):
         self.app=app
+        self.waiting=None
         self.windows={}
         self.popup=None
         self.key=None
@@ -268,6 +284,9 @@ class Counter:
             self.paint_button(self.open_bar)
 
     def stop(self):
+        if self.waiting:
+            self.app.root.after_cancel(self.waiting)
+            self.waiting=None
         self.dismiss()
         for win in self.windows.values():
             win.destroy()
@@ -309,11 +328,13 @@ class Counter:
             self.text=caption(name,mins,ar,prefs["remaining"])
             self.key=key
         front=foreground() if prefs["hide_full"] else None
+        covered=False
         colors=palette()
         active=set()
         for info in bars():
             h,screen,work,bar,left=info
-            if covers(front,screen):
+            if prefs["hide_full"] and behind_full_screen(h,bar,screen,front):
+                covered=True
                 continue
             active.add(h)
             if h not in self.windows:
@@ -357,6 +378,13 @@ class Counter:
             if self.popup and self.open_bar==h:
                 self.dismiss()
             self.windows.pop(h).destroy()
+        if covered and not self.waiting:
+            # Appear with the taskbar instead of up to a second after it.
+            self.waiting=a.root.after(150,self.check_again)
+
+    def check_again(self):
+        self.waiting=None
+        self.tick()
 
     def paint_button(self,h,hover=False):
         win=self.windows.get(h)

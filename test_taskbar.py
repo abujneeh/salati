@@ -76,7 +76,7 @@ class Integration(WindowTest):
             self.assertFalse(m.load_settings()["counter"])
             a.flag_boxes["counter"].invoke()
             self.assertTrue(self.c.windows)
-        with patch.object(tb,"foreground",return_value=screen):
+        with patch.object(tb,"behind_full_screen",side_effect=lambda bar_window,*_:bar_window==h):
             self.c.tick()
             self.assertNotIn(h,self.c.windows)
             a.flag_boxes["hide_full"].invoke()
@@ -119,6 +119,18 @@ class Integration(WindowTest):
             self.assertEqual(tb.anchor(info,170,32),(256,908))
             found.clear()
             self.assertEqual(tb.anchor(info,170,32),tb.position(info[2],bar,False,170,32))
+
+    def test_follows_taskbar(self):
+        """The counter returns with the taskbar when Start opens over a full-screen game."""
+        screen=(0,0,1600,948)
+        bar=(0,900,1600,948)
+        user=Mock()
+        with patch.object(tb,"user",user),patch.object(tb,"bounds",side_effect=lambda h:{7:screen,8:(0,0,900,900)}.get(h)):
+            for style,front,over,hidden in [(0x400080,screen,7,True),(0x400088,screen,7,False),(0x400088,None,1,False),
+                                            (0x400080,(0,0,900,900),7,True),(0x400080,None,8,False),(0x400080,None,1,False)]:
+                user.GetWindowLongW.return_value=style
+                user.GetAncestor.return_value=over
+                self.assertEqual(tb.behind_full_screen(1,bar,screen,front),hidden,(style,front,over))
 
     def test_edges(self):
         for bar in [(0,0,800,40),(0,560,800,600),(0,0,40,600),(760,0,800,600)]:

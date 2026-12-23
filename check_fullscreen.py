@@ -20,7 +20,7 @@ r.update()
 u=ctypes.windll.user32
 u.keybd_event(18,0,0,0);u.keybd_event(18,0,2,0)
 u.SetForegroundWindow(u.GetParent(r.winfo_id()))
-r.after(25000,r.destroy)
+r.after(60000,r.destroy)
 r.mainloop()
 """
 
@@ -103,7 +103,26 @@ def main():
         start = state("3-start")
         wait(3)
         later = state("4-start-3s")
-        press(0x1B)
+        delays = []
+        for _ in range(4):
+            press(0x5B)
+            end = time.monotonic() + 4
+            lowered = hidden = None
+            while time.monotonic() < end and not hidden:
+                root.update()
+                h, screen, _work, bar, _left = next(tb.bars())
+                moment = time.monotonic()
+                if not lowered and not tb.user.GetWindowLongW(w.HWND(h), -20) & 8:
+                    lowered = moment
+                if lowered and h not in counter.windows:
+                    hidden = moment
+                time.sleep(.002)
+            delays.append(round((hidden - lowered)*1000) if hidden else 9999)
+            wait(1)
+            press(0x5B)
+            wait(1.5)
+        say("hidden after the taskbar, ms:", delays)
+        press(0x5B)
         wait(2.5)
         back = state("5-game-again")
     finally:
@@ -111,6 +130,7 @@ def main():
     wait(2)
     after = state("6-desktop")
     good = [before[0][0], not during[0][0], start[0][0], later[0][0], not back[0][0], after[0][0]]
+    good.append(max(delays) < 150)
     if len(sys.argv) > 2:
         subprocess.run(["taskkill", "/f", "/im", "explorer.exe"], check=False)
         wait(3)

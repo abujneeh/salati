@@ -81,6 +81,9 @@ class X11:
         filled=found[0]<=l and found[1]<=t and found[2]>=r and found[3]>=b
         return "full" if filled or self.d.intern_atom("_NET_WM_STATE_FULLSCREEN") in states else "window"
 
+    def any_full_screen(self):
+        return any(self.kind(ident)=="full" for ident in self.prop(self.root,"_NET_CLIENT_LIST_STACKING"))
+
     def full_screen(self):
         """True while a full-screen window hides the panel on the counter's monitor.
 
@@ -147,14 +150,25 @@ class LinuxCounter:
         except Exception:
             self.stop()
 
-    def check_again(self):
-        self.waiting=None
-        self.tick()
-
-    def stop(self):
+    def rest(self):
         if self.waiting:
             self.app.root.after_cancel(self.waiting)
             self.waiting=None
+
+    def check_again(self):
+        """While a full-screen window is open, come and go with the panel or start menu."""
+        self.waiting=None
+        try:
+            hidden=screen().full_screen()
+        except Exception:
+            hidden=False
+        if hidden==bool(self.window):
+            self.tick()
+        elif not self.waiting:
+            self.waiting=self.app.root.after(60,self.check_again)
+
+    def stop(self):
+        self.rest()
         self.dismiss()
         if self.window:
             self.window.destroy()
@@ -175,9 +189,11 @@ class LinuxCounter:
             return
         if prefs["hide_full"] and screen().full_screen():
             self.stop()
-            # Return with the panel or the start menu, not up to a second later.
-            self.waiting=self.app.root.after(200,self.check_again)
+            self.waiting=self.app.root.after(60,self.check_again)
             return
+        self.rest()
+        if prefs["hide_full"] and screen().any_full_screen():
+            self.waiting=self.app.root.after(60,self.check_again)
         code,self.text=found
         if self.popup and code!=self.next_code:
             self.dismiss()

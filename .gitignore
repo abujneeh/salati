@@ -21,3 +21,5 @@ build/*
 shots/
 appimagetool
 runtime
+fullscreen*.png
+fullscreen.txt

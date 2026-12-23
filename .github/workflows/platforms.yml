@@ -110,6 +110,9 @@ jobs:
         with: {python-version: '3.15', architecture: x64}
       - run: python -m pip install -r requirements-build.txt
       - run: python -m unittest -v
+      - name: Follow the real taskbar around a full-screen window
+        run: python check_fullscreen.py
+        continue-on-error: true
       - run: python -m PyInstaller --noconfirm --workpath build/standalone PrayerDesk.spec
       - uses: actions/upload-artifact@v4
         with: {name: windows-exe, path: dist/Salati.exe}

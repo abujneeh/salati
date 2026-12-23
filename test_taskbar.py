@@ -125,7 +125,7 @@ class Integration(WindowTest):
         screen=(0,0,1600,948)
         bar=(0,900,1600,948)
         user=Mock()
-        with patch.object(tb,"user",user),patch.object(tb,"bounds",side_effect=lambda h:{7:screen,8:(0,0,900,900)}.get(h)):
+        with patch.object(tb,"user",user),patch.object(tb,"shell_front",return_value=False),patch.object(tb,"bounds",side_effect=lambda h:{7:screen,8:(0,0,900,900)}.get(h)):
             for style,front,over,hidden in [(0x400080,screen,7,True),(0x400088,screen,7,False),(0x400088,None,1,False),
                                             (0x400080,(0,0,900,900),7,True),(0x400080,None,8,False),(0x400080,None,1,False)]:
                 user.GetWindowLongW.return_value=style

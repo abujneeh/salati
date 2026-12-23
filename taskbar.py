@@ -254,6 +254,14 @@ def caption(name,minutes,ar,remaining):
         return f"{name}  |  باقي {span}"
     return f"{name}  |  {h}h {m:02d}m left" if h else f"{name}  |  {m} min left"
 
+def shell_front():
+    """Start, search and the hidden-icons panel are full-size windows drawn beside the taskbar."""
+    name=c.create_unicode_buffer(128)
+    user.GetClassNameW(w.HWND(user.GetForegroundWindow()),name,128)
+    return name.value in ("Windows.UI.Core.CoreWindow","XamlExplorerHostIslandWindow",
+                          "TopLevelWindowForOverflowXamlIsland")
+
+
 def behind_full_screen(bar_window,bar,screen,front):
     """Follow the taskbar: hidden under a full-screen app, shown when it returns.
 
@@ -262,7 +270,7 @@ def behind_full_screen(bar_window,bar,screen,front):
     """
     if user.GetWindowLongW(w.HWND(bar_window),-20) & 8:
         return False
-    if covers(front,screen):
+    if covers(front,screen) and not shell_front():
         return True
     point=w.POINT((bar[0]+bar[2])//2,(bar[1]+bar[3])//2)
     over=user.GetAncestor(user.WindowFromPoint(point),2)

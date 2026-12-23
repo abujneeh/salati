@@ -36,7 +36,12 @@ def run():
             assert len(p.menu.get_children())==10
         print("native panel",sys.platform,d.counter.last,"connected",d.ready,flush=True)
         if os.environ.get("SALATI_TEST_XFCE"):
-            from PIL import ImageGrab
+            from PIL import ImageGrab,ImageChops,Image
+            # The first Xfce launch may finish migrating config after xfconf-query.
+            for num,pos in [(2,6),(1,10)]:
+                subprocess.run(["xfconf-query","-c","xfce4-panel","-p",f"/panels/panel-{num}/position","-s",f"p={pos};x=720;y=886"],check=True)
+            root.after(1300,root.quit)
+            root.mainloop()
             assert "12 د" in root.title()
             ImageGrab.grab().save("panel.png")
             print(subprocess.getoutput("xfconf-query -c xfce4-panel -lv"), flush=True)
@@ -49,6 +54,7 @@ def run():
             marks=[(x,y) for y in range(850,900) for x in range(1200,1420)
                    for r,g,b in [frame.getpixel((x,y))] if g>r+22 and g>b+6 and 30<g<140]
             print("Icon pixels",len(marks),marks[:2],marks[-2:],flush=True)
+            assert marks,"Missing bottom status icon"
             if marks:
                 x=sum(x for x,y in marks)//len(marks)
                 y=sum(y for x,y in marks)//len(marks)
@@ -62,7 +68,10 @@ def run():
                 subprocess.run(["xdotool","click","3"],check=True)
                 root.after(800,root.quit)
                 root.mainloop()
-                ImageGrab.grab().save("panel-right.png")
+                right=ImageGrab.grab()
+                right.save("panel-right.png")
+                area=(1100,400,1440,850)
+                assert any(ImageChops.difference(frame.crop(area),im.convert("RGB").crop(area)).getbbox() for im in [right,Image.open("panel-menu.png")]),"No menu appeared"
                 subprocess.run(["xdotool","key","Escape"],check=True)
         d.hide()
         d.restore()

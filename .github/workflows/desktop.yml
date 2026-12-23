@@ -37,6 +37,7 @@ jobs:
           name: Linux
           path: Salati-Linux.zip
   mac:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[linux-only]')
     strategy:
       fail-fast: false
       matrix:

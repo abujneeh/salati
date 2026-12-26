@@ -184,6 +184,9 @@ class LinuxCounter:
         from ui_compat import round_corners
         prefs=self.app.committed
         found=upcoming(self.app) if prefs["counter"] else None
+        if prefs["counter"] and not self.app.timings:
+            from counter_view import pending_caption
+            found=None,pending_caption(self.app)
         if not found:
             self.stop()
             return
@@ -206,6 +209,7 @@ class LinuxCounter:
             win.label=tk.Label(win,font=("Segoe UI",11,"bold"),padx=14,pady=5,cursor="hand2",bg=COLORS[0],fg=COLORS[1])
             win.label.pack(fill="both",expand=True)
             win.label.bind("<Button-1>",lambda e:self.show())
+            win.bind("<Button-1>",lambda e:self.show() if e.widget is self.window else None)
             win.label.bind("<Enter>",lambda e:self.paint(True))
             win.label.bind("<Leave>",lambda e:self.paint())
         win=self.window
@@ -233,7 +237,12 @@ class LinuxCounter:
         if self.popup:
             self.dismiss()
             return
-        if not self.window or not self.app.timings:
+        if not self.app.timings:
+            if not self.app.loading:
+                self.app.fetch_today()
+            self.app.desktop.restore()
+            return
+        if not self.window:
             return
         p=self.popup=tk.Toplevel(self.app.root,bg=COLORS[0],class_="SalatiCounter")
         p.withdraw()
@@ -259,7 +268,24 @@ class LinuxCounter:
         self.paint()
         p.focus_force()
         p.bind("<Escape>",lambda e:self.dismiss())
-        p.bind("<FocusOut>",lambda e:self.dismiss() if self.popup is p else None)
+        # Shell activation can take focus back during the opening click.
+        down=False
+        def outside():
+            nonlocal down
+            if self.popup is not p:
+                return
+            pressed=bool(screen().root.query_pointer().mask & 0x500)
+            if pressed and not down:
+                x,y=p.winfo_pointerxy()
+                def inside(widget):
+                    return (widget and widget.winfo_rootx()<=x<widget.winfo_rootx()+widget.winfo_width()
+                            and widget.winfo_rooty()<=y<widget.winfo_rooty()+widget.winfo_height())
+                if not inside(p) and not inside(self.window):
+                    self.dismiss()
+                    return
+            down=pressed
+            p.after(35,outside)
+        p.after(35,outside)
 
 
 class MacCounter:

@@ -20,6 +20,7 @@ class Integration(WindowTest):
         self.c=self.d.counter
         self.now=datetime(2026,12,20,17,30,0)
         a.now_for_location=lambda:self.now
+        self.app.fetch_date=self.app.now_for_location().date()
         a.timings=dict(zip(dict(m.PRAYERS),['05:00','12:00','15:00','18:00','19:30']))
 
     def test_clock(self):
@@ -49,7 +50,7 @@ class Integration(WindowTest):
         displays=list(tb.bars())
         if not displays:
             self.skipTest("Windows shell not running")
-        with patch.object(tb,"foreground",return_value=None):
+        with patch.object(tb,"behind_full_screen",return_value=False):
             self.c.tick()
             self.root.update()
             for h,screen,work,bar,left in displays:
@@ -166,4 +167,3 @@ class Integration(WindowTest):
         self.d.icon.notify.assert_called_once()
         self.assertIn("Notes",self.app.update_info["text"])
         self.assertTrue(self.app.download_button.winfo_manager())
-

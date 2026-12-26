@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 import auto_location
 import adhkar
 import home_view
+import desktop_widget
 import salati_windows as desktop
 import glass_banner
 import reminder_audio
@@ -302,6 +303,38 @@ def validated_times(data, day):
     return values
 
 
+def prayer_data(url, day):
+    import hashlib
+    import ssl
+    options={}
+    if sys.platform=="win32":
+        import truststore
+        options["context"]=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    folder=APP_DIR/"times"
+    cache=folder/(day.isoformat()+"-"+hashlib.sha256(url.encode()).hexdigest()+".json")
+    try:
+        with urllib.request.urlopen(url, timeout=12, **options) as response:
+            data=json.load(response)["data"]
+        validated_times(data,day)
+    except (OSError,ValueError,KeyError,TypeError):
+        if not cache.is_file():
+            raise
+        data=json.loads(cache.read_text("utf8"))
+        validated_times(data,day)
+        return data
+    try:
+        folder.mkdir(parents=True,exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=folder,mode="w",encoding="utf8",delete=False) as tmp:
+            json.dump(data,tmp)
+        Path(tmp.name).replace(cache)
+        for old in folder.glob("????-??-??-*.json"):
+            if old.name[:10]<(day-timedelta(days=3)).isoformat():
+                old.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return data
+
+
 def fetch_day(endpoint, params, day):
     lat = params.get("latitude", 0)
     high = abs(lat) >= 60
@@ -310,9 +343,8 @@ def fetch_day(endpoint, params, day):
         if estimate:
             query["latitude"] = math.copysign(48.5, lat)
         url = f"{endpoint}/{day:%d-%m-%Y}?{urllib.parse.urlencode(query)}"
-        with urllib.request.urlopen(url, timeout=12) as response:
-            data = json.load(response)["data"]
         try:
+            data=prayer_data(url,day)
             values = validated_times(data, day)
             if high and not estimate:
                 sunrise, sunset = (datetime.strptime(data["timings"][k].split()[0], "%H:%M") for k in ("Sunrise","Sunset"))
@@ -331,6 +363,7 @@ def first_launch():
 
 def load_settings() -> dict:
     defaults = {
+        **desktop_widget.DEFAULTS,
         "city": "Riyadh",
         "country": "Saudi Arabia",
         "method": "Umm Al-Qura (Saudi Arabia)",
@@ -354,7 +387,9 @@ def load_settings() -> dict:
         "adhkar_seconds": 8,
     }
     try:
-        return {**defaults, **json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))}
+        saved=json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        saved.pop("widget_opacity",None)
+        return {**defaults, **saved}
     except (OSError, ValueError):
         return defaults
 
@@ -408,6 +443,7 @@ class PrayerDesk:
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
         self.settings = load_settings()
+        self.widget=desktop_widget.Widget(self)
         self.locating=False
         self.loc_seq=0
         self.loc_error=False
@@ -528,18 +564,35 @@ class PrayerDesk:
         left = Frame(body, bg=self.colors["bg"])
         left.pack(side=LEFT, fill=BOTH, expand=True, padx=0)
         settings_page = Frame(body, bg=self.colors["bg"])
-        # It is packed only when the settings page is selected. Keeping it
-        # out of the initial two-column home layout prevents a stale half-width
-        # geometry from pinning the settings panel to the left.
-        settings_canvas = Canvas(settings_page, bg=self.colors["bg"], highlightthickness=0, bd=0)
-        settings_scrollbar = ttk.Scrollbar(settings_page, orient="vertical", command=settings_canvas.yview)
+        c=self.colors
+        self.nav_column=Frame(settings_page,bg=c["panel"])
+        self.nav_column.pack(side=RIGHT,fill=Y,padx=(14,0))
+        self.nav_canvas=Canvas(self.nav_column,width=264,bg=c["panel"],highlightthickness=0,bd=0)
+        self.nav_scroll=ttk.Scrollbar(self.nav_column,orient="vertical",command=self.nav_canvas.yview)
+        self.nav_canvas.configure(yscrollcommand=self.nav_scroll.set)
+        self.nav_canvas.pack(side=RIGHT,fill=BOTH,expand=True)
+        self.nav_list=Frame(self.nav_canvas,bg=c["panel"])
+        self.nav_window=self.nav_canvas.create_window(0,0,anchor="nw",window=self.nav_list)
+        self.nav_canvas.bind("<Configure>",self._layout_nav)
+        self.nav_list.bind("<Configure>",self._layout_nav)
+        viewport=self.settings_viewport=Frame(settings_page,bg=c["bg"],height=250)
+        viewport.pack(fill=X)
+        viewport.pack_propagate(False)
+        settings_canvas = Canvas(viewport, bg=self.colors["bg"], highlightthickness=0, bd=0)
+        settings_scrollbar = ttk.Scrollbar(viewport, orient="vertical", command=settings_canvas.yview)
         settings_canvas.configure(yscrollcommand=settings_scrollbar.set)
         settings_canvas.pack(fill=BOTH, expand=True)
         right = Frame(settings_canvas, bg=self.colors["panel"])
         self.settings_panel = right
         self.settings_window = settings_canvas.create_window(0, 0, window=right, anchor="nw")
         settings_canvas.bind("<Configure>", self._layout_settings)
-        right.bind("<Configure>", self._layout_settings)
+        def resize_details(event):
+            size=(event.width,event.height)
+            if getattr(right,"last_size",None)!=size:
+                right.last_size=size
+                self._layout_settings()
+        right.bind("<Configure>",resize_details)
+        settings_page.bind("<Configure>", self._layout_settings)
         self.body = body
         self.left_page = left
         self.settings_page = settings_page
@@ -597,9 +650,10 @@ class PrayerDesk:
         self.schedule = Frame(schedule_card, bg=self.colors["panel"])
         self.schedule.pack(fill=BOTH, expand=True, padx=16, pady=(0, 14))
 
-        self.settings_heading = Label(right, text="", bg=self.colors["panel"], fg=self.colors["text"], font=self._font(15, True), anchor="e")
+        self.settings_heading = Label(self.nav_list, text="", bg=self.colors["panel"], fg=self.colors["text"], font=self._font(15, True), anchor="e")
         self.settings_heading.pack(fill=X, padx=22, pady=(22, 14))
-        self.open_cards = getattr(self, "open_cards", set())
+        self.active_section=getattr(self,"active_section","auto_location")
+        self.open_cards={self.active_section}
         self.cards = {}
         auto_card = self._settings_card(right,"auto_location","الموقع التلقائي وتوقيت الجهاز","Automatic location & PC time")
         self.location_section = Label(auto_card, text="", bg=self.colors["panel2"], fg=self.colors["accent2"], font=self._font(11, True), anchor="e")
@@ -702,12 +756,14 @@ class PrayerDesk:
         self.language_box.bind("<<ComboboxSelected>>", self.change_language)
         self.enabled_box = Checkbutton(prayer_card, variable=self.enabled, text="", bg=self.colors["panel2"], fg=self.colors["text"], activebackground=self.colors["panel2"], activeforeground=self.colors["text"], selectcolor=self.colors["panel2"], anchor="e", font=self._font(10))
         self.enabled_box.pack(fill=X, padx=18, pady=(2, 8))
-        actions = Frame(settings_page, bg=c["bg"])
-        actions.pack(side="bottom",fill=X,before=settings_canvas,pady=8)
-        self.save_hint = Label(actions,bg=c["bg"],fg=c["muted"],font=self._font(9),wraplength=225)
-        self.save_hint.pack(side=RIGHT,padx=5)
+        actions=self.settings_actions=Frame(settings_page,bg=c["panel"])
+        actions.pack(fill=X,ipady=10)
+        actions.bind("<Configure>",self._layout_settings)
+        self.save_hint = Label(actions,bg=c["panel"],fg=c["muted"],font=self._font(9),wraplength=162)
+
         self.save_button = Button(actions, text="", command=self.refresh, bg=self.colors["accent"], fg=self.colors["on_accent"], activebackground=self.colors["selection"], activeforeground="white", relief="flat", font=self._font(10, True), cursor="hand2")
-        self.save_button.pack(side=RIGHT,fill=X,expand=True,padx=6,ipady=7)
+        self.save_button.pack(side=RIGHT,padx=16,ipadx=40,ipady=7)
+        self.save_hint.pack(side=RIGHT,padx=4)
         self.banner_controls = Frame(prayer_card, bg=self.colors["panel2"])
         self.banner_controls.pack(fill=X, padx=18)
         self.sound_toggle = Checkbutton(self.banner_controls, variable=self.prayer_sound,
@@ -751,11 +807,11 @@ class PrayerDesk:
                             font=self._font(10), cursor="hand2")
         self.test_soon_button = Button(tests, command=self.test_upcoming_alert, **button_style)
         self.test_now_button = Button(tests, command=self.test_now_alert, **button_style)
-        self.minimize_button = Button(actions, text="", command=lambda:self.desktop.hide() if hasattr(self,"desktop") else self.root.iconify(), bg=self.colors["field"], fg=self.colors["accent2"], activebackground=self.colors["selection"], activeforeground="white", relief="flat", font=self._font(9), cursor="hand2")
-        self.minimize_button.pack(side=LEFT,padx=6,ipadx=16,ipady=7)
         self.build_iqama(right)
         self._build_adhkar_card(right, make_field)
         self.build_background_settings(right)
+        self.minimize_button = Button(self.cards["background"][3], text="", command=lambda:self.desktop.hide() if hasattr(self,"desktop") else self.root.iconify(), bg=self.colors["field"], fg=self.colors["accent2"], activebackground=self.colors["selection"], activeforeground="white", relief="flat", font=self._font(9), cursor="hand2")
+        self.minimize_button.pack(fill=X,padx=18,pady=6,ipady=7)
         panel=self._settings_card(right,"taskbar","عداد شريط المهام","Taskbar countdown")
         self.flag_boxes={}
         for key,var in self.flags.items():
@@ -764,6 +820,7 @@ class PrayerDesk:
                 activeforeground=c["text"],cursor="hand2",font=self._font(10))
             box.pack(fill=X,padx=18,pady=5)
             self.flag_boxes[key]=box
+        self.widget_controls=desktop_widget.Settings(self,right)
         updates=self._settings_card(right,"updates","التحديثات والخروج","Updates & exit")
         self.auto_box = Checkbutton(updates, variable=self.auto_updates, command=lambda:self.toggle_flag("auto_updates"),
             bg=c["panel2"], fg=c["text"], selectcolor=c["panel"],
@@ -777,9 +834,9 @@ class PrayerDesk:
         self.update_button=Button(updates,command=lambda:self.desktop.run(),**button_style)
         self.exit_button=Button(updates,command=self.close,**button_style)
         self.exit_button.pack(fill=X,padx=18,pady=6,ipady=6)
-        self.status_label = Label(right, textvariable=self.status, bg=self.colors["panel"], fg=self.colors["muted"], font=self._font(9), anchor="e", wraplength=260, justify="right")
+        self.status_label = Label(location_card, textvariable=self.status, bg=self.colors["panel2"], fg=self.colors["muted"], font=self._font(9), anchor="e", wraplength=260, justify="right")
         self.status_label.pack(fill=X, padx=22, pady=(0, 4))
-        self.note_label = Label(right, text="", bg=self.colors["panel"], fg=self.colors["muted"], font=self._font(8), anchor="e", wraplength=260, justify="right")
+        self.note_label = Label(location_card, text="", bg=self.colors["panel2"], fg=self.colors["muted"], font=self._font(8), anchor="e", wraplength=260, justify="right")
         self.note_label.pack(fill=X, padx=22, pady=(2, 12))
 
         for child in right.winfo_children():
@@ -812,57 +869,77 @@ class PrayerDesk:
         pen.ellipse((6,6,20,20),outline=ink,width=2)
         pen.ellipse((10,10,16,16),outline=ink,width=2)
 
-    def _settings_card(self, parent, key, ar, en):
-        c = self.colors
-        frame = Frame(parent, bg=c["panel2"], highlightthickness=1)
-        frame.pack(fill=X, padx=22, pady=(0,12))
-        header = Frame(frame, bg=c["panel"])
-        header.pack(fill=X)
-        title = Button(header, bg=c["panel"], fg=c["text"], relief="flat", bd=0,
-                       activebackground=c["panel2"], activeforeground=c["accent"],
-                       command=lambda: self._toggle_card(key), cursor="hand2",
-                       font=self._font(12, True), padx=16, pady=11)
-        sign = Label(header, bg=c["panel"], fg=c["accent2"], width=4,
-                     font=self._font(17, True), cursor="hand2")
-        sign.bind("<Button-1>", lambda e: title.invoke())
-        title.bind("<Return>", lambda e: title.invoke())
-        body = Frame(frame, bg=c["panel2"])
-        self.cards[key] = frame, title, sign, body, ar, en
+    def _layout_nav(self,event=None):
+        canvas=self.nav_canvas
+        width=canvas.winfo_width()
+        if width<10:
+            return
+        canvas.itemconfigure(self.nav_window,width=width)
+        height=self.nav_list.winfo_reqheight()
+        canvas.configure(scrollregion=(0,0,width,height))
+        if height>canvas.winfo_height():
+            if not self.nav_scroll.winfo_manager():
+                self.nav_scroll.pack(side=LEFT,fill=Y)
+        else:
+            self.nav_scroll.pack_forget()
+            canvas.yview_moveto(0)
+
+    def _settings_card(self,parent,key,ar,en):
+        c=self.colors
+        row=Frame(self.nav_list,bg=c["panel"])
+        row.pack(fill=X,padx=9,pady=2)
+        sign=Frame(row,width=4,bg=c["panel"])
+        sign.pack(side=RIGHT,fill=Y)
+        title=Button(row,relief="flat",bd=0,highlightthickness=0,cursor="hand2",
+                     activebackground=c["field"],activeforeground=c["accent2"],
+                     font=self._font(10,True),padx=12,pady=8,wraplength=225,
+                     command=lambda:self._toggle_card(key))
+        title.pack(fill=X,expand=True)
+        title.bind("<Return>",lambda e:title.invoke())
+        frame=Frame(parent,bg=c["panel"])
+        frame.heading=Label(frame,bg=c["panel"],fg=c["text"],font=self._font(16,True))
+        frame.heading.pack(fill=X,padx=18,pady=(16,14))
+        Frame(frame,height=1,bg=c["border"]).pack(fill=X,padx=18)
+        body=Frame(frame,bg=c["panel2"])
+        body.pack(fill=X,padx=14,pady=14,ipady=6)
+        self.cards[key]=frame,title,sign,body,ar,en
         self._render_card(key)
         return body
 
-    def _render_card(self, key):
-        frame, title, sign, body, ar, en = self.cards[key]
-        rtl = self.language.get() == "ar"
-        opened = key in self.open_cards
-        frame.configure(highlightbackground=self.colors["accent2" if opened else "border"])
-        title.configure(text=ar if rtl else en, anchor="e" if rtl else "w",
-                        fg=self.colors["accent" if opened else "text"])
-        sign.configure(text="−" if opened else "+")
-        sign.pack(side=LEFT if rtl else RIGHT, fill=Y)
-        title.pack(side=RIGHT if rtl else LEFT, fill=X, expand=True)
-        if opened:
-            body.pack(fill=X, pady=(10,4))
+    def _render_card(self,key):
+        frame,title,sign,body,ar,en=self.cards[key]
+        rtl=self.language.get()=="ar"
+        selected=key==self.active_section
+        c=self.colors
+        caption=ar if rtl else en
+        align="e" if rtl else "w"
+        title.configure(text=caption,anchor=align,justify=RIGHT if rtl else LEFT,
+                        bg=c["field" if selected else "panel"],
+                        fg=c["accent2" if selected else "text"])
+        sign.configure(bg=c["accent2" if selected else "panel"])
+        frame.heading.configure(text=caption,anchor=align)
+        if selected:
+            frame.pack(fill=X,pady=(0,8))
         else:
-            body.pack_forget()
+            frame.pack_forget()
 
-    def _toggle_card(self, key, show=None):
-        opening = key not in self.open_cards if show is None else show
-        if opening:
-            self.open_cards.add(key)
-        else:
-            self.open_cards.discard(key)
+    def _toggle_card(self,key,show=None):
+        previous=self.active_section
+        self.active_section=key
+        self.open_cards={key}
+        self._render_card(previous)
         self._render_card(key)
         self.root.update_idletasks()
         self._layout_settings()
-        if opening and self.current_page == "settings":
-            canvas = self.settings_canvas
-            frame = self.cards[key][0]
-            top = frame.winfo_y()
-            visible = canvas.canvasy(0)
-            if top < visible or top + frame.winfo_height() > visible + canvas.winfo_height():
-                canvas.yview_moveto(max(0,top-6)/max(1,self.settings_panel.winfo_height()))
-
+        self.settings_canvas.yview_moveto(0)
+        row=self.cards[key][1].master
+        top=row.winfo_y()
+        bottom=top+row.winfo_height()
+        nav=self.nav_canvas
+        visible=nav.canvasy(0)
+        if top<visible or bottom>visible+nav.winfo_height():
+            offset=top if top<visible else bottom-nav.winfo_height()
+            nav.yview_moveto(max(0,offset)/max(1,self.nav_list.winfo_reqheight()))
 
     def persist_fields(self, **changes):
         save_settings({**self.committed, **changes})
@@ -873,7 +950,12 @@ class PrayerDesk:
         var=self.auto_updates if key=="auto_updates" else self.flags[key]
         old=self.committed.copy()
         try:
-            self.persist_fields(**{key:var.get()})
+            changes={key:var.get()}
+            if key=="remaining" and var.get():
+                changes["counter"]=True
+            self.persist_fields(**changes)
+            if "counter" in changes:
+                self.flags["counter"].set(changes["counter"])
         except OSError as error:
             var.set(old[key])
             messagebox.showerror(self.root.title(),str(error))
@@ -1006,20 +1088,20 @@ class PrayerDesk:
                 delay=self.active_delay(kind)
                 if not delay:
                     continue
-                h,m=map(int,times[code].split(":"))
-                adhan=datetime.combine(day,datetime.min.time(),tzinfo=now.tzinfo).replace(hour=h,minute=m)
+                adhan=self._target(datetime.combine(day,datetime.min.time(),tzinfo=now.tzinfo),times[code])
+                if adhan is None:
+                    continue
                 iq=adhan+timedelta(minutes=delay)
                 elapsed=(now-(iq-timedelta(minutes=5))).total_seconds()
                 key=f"iqama:{day}:{code}"
-                if 0<=elapsed<30 and key not in self.last_alerts:
-                    self.last_alerts.add(key)
-                    self.show_alert(delay==5,name,code,iqama=iq)
+                if 0<=elapsed<120:
+                    self._deliver_once(key, delay==5,name,code,iqama=iq)
 
 
     def _build_adhkar_card(self, parent, make_field):
         bg, fg = self.colors["panel2"], self.colors["text"]
         card = self.dhikr_card = self._settings_card(parent,"adhkar","التذكير بالأذكار","Dhikr reminders")
-        self.dhikr_title = self.cards["adhkar"][1]
+        self.dhikr_title = self.cards["adhkar"][0].heading
         options = Frame(card, bg=bg)
         options.pack(fill=X, padx=18, pady=(0, 12))
         check_style = dict(bg=bg, fg=fg, activebackground=bg, activeforeground=fg,
@@ -1153,6 +1235,8 @@ class PrayerDesk:
 
     def _settings_wheel(self, event):
         canvas = self.settings_canvas if self.current_page == "settings" else self.main_canvas
+        if self.current_page=="settings" and str(event.widget).startswith(str(self.nav_column)+"."):
+            canvas=self.nav_canvas
         if event.delta:
             steps = max(1, abs(event.delta) // 120)
             canvas.yview_scroll(-steps if event.delta > 0 else steps, "units")
@@ -1376,6 +1460,7 @@ class PrayerDesk:
         lang = self.language.get()
         t = TEXT[lang]
         rtl = lang == "ar"
+        self.widget_controls.translate(rtl)
         self.language_box.set(LANGUAGES[lang])
         self.theme_box.configure(values=list(THEME_NAMES[lang].values()))
         self.theme_box.set(THEME_NAMES[lang][self.theme.get()])
@@ -1441,7 +1526,7 @@ class PrayerDesk:
         for i, test in enumerate((self.test_soon_button, self.test_now_button)):
             col = 1-i if rtl else i
             test.grid(row=0, column=col, sticky="ew", ipady=7, padx=(4, 0) if col else (0, 4))
-        self.minimize_button.config(text="تصغير للتنبيهات فقط" if self.language.get() == "ar" else "Minimize to reminders")
+        self.minimize_button.config(text="إخفاء صلاتي" if self.language.get() == "ar" else "Hide Salati")
         self.next_heading.config(text=t["next"])
         self.schedule_heading.config(text=t["schedule"])
         self.settings_heading.config(text=t["settings"])
@@ -1478,7 +1563,25 @@ class PrayerDesk:
     def _layout_settings(self, _event=None):
         canvas, panel = self.settings_canvas, self.settings_panel
         rtl = self.language.get() == "ar"
-        wide = self.root.winfo_width() >= 1200
+        if not hasattr(self,"settings_actions"):
+            return
+        page=self.settings_page
+        tier=2 if page.winfo_width()>=1750 else 1 if page.winfo_width()>=1150 else 0
+        if getattr(self.nav_canvas,"tier",None)!=tier:
+            self.nav_canvas.tier=tier
+            nav_width=(254,300,380)[tier]
+            self.nav_canvas.configure(width=nav_width)
+            self.settings_heading.configure(font=self._font(15+tier,True))
+            for frame,title,_,_,_,_ in self.cards.values():
+                title.configure(font=self._font(10+tier,True),pady=(7,10,15)[tier],wraplength=nav_width-46)
+                frame.heading.configure(font=self._font(16+tier,True))
+            self.save_button.configure(font=self._font(10+tier,True))
+            self.save_hint.configure(wraplength=(162,300,410)[tier],font=self._font(9+tier))
+        available=max(1,page.winfo_height()-self.settings_actions.winfo_reqheight()-20)
+        desired=min(available,max(1,panel.winfo_reqheight()))
+        if int(self.settings_viewport["height"])!=desired:
+            self.settings_viewport.configure(height=desired)
+        wide = page.winfo_width()-int(self.nav_canvas["width"])-32 >= 760
         if self._settings_layout_mode != (wide, rtl):
             self._settings_layout_mode = (wide, rtl)
             for form, blocks in self.settings_field_groups:
@@ -1494,14 +1597,13 @@ class PrayerDesk:
         w, h = canvas.winfo_width(), canvas.winfo_height()
         if w <= 1 or h <= 1:
             return
-        width = min(1100, w - 12)
+        width = w
         for label in (self.status_label, self.note_label):
             label.configure(wraplength=max(1, width - 48))
-        # Use the viewport as the scroll origin even for a right-aligned window.
+
         height = max(h, panel.winfo_reqheight())
-        canvas.itemconfigure(self.settings_window, anchor="ne" if rtl else "nw",
-                             width=width, height=0 if height > h else h)
-        canvas.coords(self.settings_window, (w+width)//2 if rtl else (w-width)//2, 0)
+        canvas.itemconfigure(self.settings_window,anchor="nw",width=width,height=0)
+
         canvas.configure(scrollregion=(0, 0, w, height))
         bar = self.settings_scrollbar
         if height > h:
@@ -1543,6 +1645,7 @@ class PrayerDesk:
         self.rebuild_ui()
 
     def rebuild_ui(self):
+        self.widget.stop()
         if hasattr(self,"desktop"):
             self.desktop.counter.stop()
         self.colors = dict(THEMES[self.theme.get()])
@@ -1827,6 +1930,8 @@ class PrayerDesk:
 
     def _data_ready(self):
         self.loading = False
+        if hasattr(self,"desktop"):
+            self.desktop.counter.refresh()
         self.status_key = "ready"
         self.status.set(TEXT[self.language.get()]["ready"])
         self.draw_schedule()
@@ -1984,7 +2089,32 @@ class PrayerDesk:
             parts.append(minute_text(minutes, lang))
         return f"{TEXT[lang]['remaining']}: " + " and ".join(parts)
 
+    @staticmethod
+    def _target(day, value):
+        try:
+            h,m=map(int,value.split(":")[:2])
+            return day.replace(hour=h,minute=m,second=0,microsecond=0)
+        except (ValueError, AttributeError):
+            return None
+
+    def _deliver_once(self, key, *args, **kwargs):
+        if key not in self.last_alerts and self.show_alert(*args, **kwargs) is not False:
+            self.last_alerts.add(key)
+
     def tick(self):
+        try:
+            self._refresh_day()
+            self.scheduled_alert=True
+            try:
+                self._scheduled_prayers()
+            finally:
+                self.scheduled_alert=False
+            self._refresh_views()
+        finally:
+            if not self.closing:
+                self.root.after(1000, self.tick)
+
+    def _refresh_day(self):
         if self.committed.get("auto_location") and not self.locating and time.monotonic()>=self.zone_check:
             self.zone_check=time.monotonic()+60
             zone=auto_location.pc_zone()
@@ -2005,50 +2135,46 @@ class PrayerDesk:
                     self.tomorrow=None
                     self.draw_schedule()
             self.fetch_today()
-        if self.root.state() not in ("withdrawn","iconic") and self.current_page=="main":
-            self.update_next()
-        if hasattr(self,"desktop") and self.committed["counter"]:
-            self.desktop.counter.tick()
-        self.scheduled_alert=True
+
+    def _scheduled_prayers(self):
         if self.committed["enabled"] and self.timings:
             now = self.now_for_location()
             friday = self.is_friday()
             for code, ar_name in PRAYERS:
-                hour, minute = map(int, self.timings[code].split(":")[:2])
-                target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+                target = self._target(now, self.timings.get(code))
+                if target is None:
+                    continue
                 display_name = self.display_prayer_name(code, ar_name)
                 kind = "Friday" if friday and code=="Dhuhr" else code
                 combined = self.committed["iq_enabled"] and self.active_delay(kind) == 5
                 if friday and code == "Dhuhr":
                     first_target = target - timedelta(minutes=FRIDAY_FIRST_ADHAN_MINUTES)
-                    if abs((now - first_target).total_seconds()) <= 1:
+                    if 0 <= (now - first_target).total_seconds() < 120:
                         key = f"friday-first:{now.date()}"
-                        if key not in self.last_alerts:
-                            self.last_alerts.add(key)
-                            self.show_alert(False, display_name, code, friday_stage="الأذان الأول")
-                    if not combined and abs((now - target).total_seconds()) <= 1:
+                        self._deliver_once(key, False, display_name, code, friday_stage="الأذان الأول")
+                    if not combined and 0 <= (now - target).total_seconds() < 120:
                         key = f"friday-second:{now.date()}"
-                        if key not in self.last_alerts:
-                            self.last_alerts.add(key)
-                            self.show_alert(True, display_name, code, friday_stage="الأذان الثاني")
+                        self._deliver_once(key, True, display_name, code, friday_stage="الأذان الثاني")
                     continue
-                if not combined and abs((now - target).total_seconds()) <= 1:
+                if not combined and 0 <= (now - target).total_seconds() < 120:
                     key = f"now:{now.date()}:{code}"
-                    if key not in self.last_alerts:
-                        self.last_alerts.add(key)
-                        self.show_alert(True, display_name, code)
-                lead_target = target - timedelta(minutes=int(self.settings["lead_minutes"]))
-                if abs((now - lead_target).total_seconds()) <= 1:
+                    self._deliver_once(key, True, display_name, code)
+                lead_target = target - timedelta(minutes=int(self.committed["lead_minutes"]))
+                if now < target and 0 <= (now - lead_target).total_seconds() < 120:
                     key = f"soon:{now.date()}:{code}"
-                    if key not in self.last_alerts:
-                        self.last_alerts.add(key)
-                        self.show_alert(False, display_name, code)
+                    self._deliver_once(key, False, display_name, code)
         self.check_iqama(self.now_for_location())
-        self.scheduled_alert=False
+
+    def _refresh_views(self):
+        self.widget.refresh()
+        if self.root.state() not in ("withdrawn","iconic") and self.current_page=="main":
+            self.update_next()
+        if hasattr(self,"desktop") and self.committed["counter"]:
+            self.desktop.counter.tick()
         if self.dhikr_schedule.ready() and self.active_banner is None:
             self._show_adhkar()
             self.dhikr_schedule.restart(self.committed)
-        self.root.after(1000, self.tick)
+
 
     def preview_adhkar(self):
         if self.banner_kind == "prayer":
@@ -2120,7 +2246,14 @@ class PrayerDesk:
         if not prayer_ar:
             prayer_ar = "الصلاة" if lang == "ar" else "Prayer"
             prayer_en = "Prayer"
-        duration = minute_text(preview_minutes or int(self.settings["lead_minutes"]), lang)
+        scheduled=getattr(self,"scheduled_alert",False)
+        minutes=int((self.committed if scheduled else self.settings)["lead_minutes"])
+        if scheduled and not is_now and not friday_stage and iqama is None:
+            current=self.now_for_location()
+            target=self._target(current,self.timings.get(prayer_en))
+            if target:
+                minutes=max(1,round((target-current).total_seconds()/60))
+        duration = minute_text(preview_minutes or minutes, lang)
         prayer = self.display_prayer_name(prayer_en, prayer_ar, lang) if prayer_en else prayer_ar
         overlay, canvas = self._new_banner("prayer", glass_banner.WIDTH, glass_banner.HEIGHT)
         try:
@@ -2131,9 +2264,12 @@ class PrayerDesk:
                 hhmm = first.strftime("%H:%M")
             if iqama is not None:
                 hhmm=iqama.strftime("%H:%M")
+                left=max(1,round((iqama-self.now_for_location()).total_seconds()/60)) if scheduled else 5
                 headline=f"باقي ٥ دقائق على إقامة {prayer}" if lang=="ar" else f"{prayer} iqamah in 5 minutes"
                 if is_now:
                     headline=f"أذان {prayer} · الإقامة بعد ٥ دقائق" if lang=="ar" else f"{prayer} now · Iqamah in 5 min"
+                if left!=5:
+                    headline=headline.replace("٥",str(left)).replace("5 min",f"{left} min")
             elif friday_stage:
                 stage = "First adhan" if friday_stage == "الأذان الأول" else "Second adhan"
                 headline = f"{friday_stage} لصلاة الجمعة" if lang == "ar" else f"Jumu'ah · {stage}"
@@ -2153,7 +2289,7 @@ class PrayerDesk:
                                          hhmm or self.now_for_location().strftime("%H:%M"))
         except (OSError, ValueError, TclError):
             self._close_banner()
-            return
+            return False
         self._start_prayer_banner(overlay, is_now, glass_banner.WIDTH, glass_banner.HEIGHT, progress)
 
     def _start_prayer_banner(self, overlay, is_now, width, height, progress=None):
@@ -2283,7 +2419,3 @@ if __name__ == "__main__":
     elif "--adhkar" in sys.argv:
         root.after(300, app.open_adhkar)
     root.mainloop()
-
-
-
-

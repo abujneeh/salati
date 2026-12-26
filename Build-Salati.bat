@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Salati 1.5.3 build
+title Salati 1.5.4 build
 set PYTHONUTF8=1
 echo Close Salati completely first: right-click its icon near the clock and choose full exit.
 pause

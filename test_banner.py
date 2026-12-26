@@ -13,6 +13,7 @@ class BannerTest(WindowTest):
         self.app.timings = dict(zip(dict(m.PRAYERS), ["05:00", "12:15", "15:00", "17:42", "19:30"]))
         self.app.now_for_location = lambda: datetime(2026, 12, 17, 17, 32)
         self.app.open_banner_settings()
+        self.app.fetch_date=self.app.now_for_location().date()
         self.root.update()
 
     def tearDown(self):

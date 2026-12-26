@@ -194,31 +194,52 @@ class Sound:
 
     @classmethod
     def PlaySound(cls, sound, flags):
-        if cls.current and cls.current.poll() is None and (sound is None or flags & cls.SND_ASYNC):
-            cls.current.terminate()
-        cls.current = None if sound is None else cls.current
-        if sound is None:
+        if sound is None or flags & cls.SND_ASYNC:
+            with cls.lock:
+                cls.generation+=1
+                generation=cls.generation
+                if cls.current and cls.current.poll() is None:
+                    try:
+                        cls.current.terminate()
+                    except ProcessLookupError:
+                        pass
+                cls.current=None
+            if sound is None:
+                return
+            if not any(shutil.which(cmd[0]) for cmd in cls.PLAYERS):
+                raise RuntimeError("No audio player available")
+            threading.Thread(target=cls._play,args=(sound,flags,generation),daemon=True).start()
             return
-        temporary = None
+        cls._play(sound,flags,None)
+
+    lock=threading.Lock()
+    generation=0
+
+    @classmethod
+    def _play(cls,sound,flags,generation):
+        temporary=None
         if flags & cls.SND_MEMORY:
-            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as out:
+            with tempfile.NamedTemporaryFile(suffix=".wav",delete=False) as out:
                 out.write(sound)
-            temporary = sound = out.name
+            temporary=sound=out.name
         try:
             for player in cls.PLAYERS:
                 if not shutil.which(player[0]):
                     continue
-                process = subprocess.Popen([*player, sound], env=clean_environment(),
-                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                if flags & cls.SND_ASYNC:
-                    cls.current = process
+                with cls.lock:
+                    if generation is not None and generation!=cls.generation:
+                        return
+                    try:
+                        process=subprocess.Popen([*player,sound],env=clean_environment(),
+                            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                    except OSError:
+                        continue
+                    if generation is not None:
+                        cls.current=process
+                if process.wait()==0:
                     return
-                if process.wait() == 0:
-                    return
-            if not flags & cls.SND_ASYNC:
+            if generation is None:
                 raise RuntimeError("No audio player available")
-        except OSError as error:
-            raise RuntimeError(str(error)) from error
         finally:
             if temporary:
                 Path(temporary).unlink(missing_ok=True)

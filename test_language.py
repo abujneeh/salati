@@ -90,10 +90,10 @@ class LanguageTest(WindowTest):
         self.root.state("normal")
         self.root.geometry("980x680")
         self.root.update()
-        for key in app.cards:
-            app._toggle_card(key, True)
         for box in (app.theme_box, app.method_box, app.country_box, app.city_box,
                     app.language_box, app.lead_box):
+            section="appearance" if box in (app.theme_box,app.language_box) else "prayers" if box==app.lead_box else "location"
+            app._toggle_card(section,True)
             box.focus_set()
             before = box.get()
             app.settings_canvas.yview_moveto(0)
@@ -101,7 +101,7 @@ class LanguageTest(WindowTest):
                 box.event_generate("<MouseWheel>", delta=delta)
                 self.root.update()
                 self.assertEqual(box.get(), before)
-                if delta < 0:
+                if delta < 0 and app.settings_panel.winfo_reqheight()>app.settings_canvas.winfo_height():
                     self.assertGreater(app.settings_canvas.yview()[0], 0)
                 else:
                     self.assertEqual(app.settings_canvas.yview()[0], 0)
@@ -134,5 +134,3 @@ class LanguageTest(WindowTest):
 
 if __name__ == "__main__":
     unittest.main()
-
-

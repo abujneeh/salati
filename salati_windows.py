@@ -99,7 +99,7 @@ class Desktop:
             self.root.createcommand("::tk::mac::Quit",app.close)
         self.root.protocol("WM_DELETE_WINDOW",self.close_window)
         self.root.after(200,self.pump)
-        self.root.after(500,self.start_icon)
+        self.root.after(500,self.watch_icon)
         self.counter=Counter(app)
         self.schedule=None
         self.plan(12000)
@@ -107,6 +107,40 @@ class Desktop:
 
     def text(self,ar,en):
         return ar if self.ar else en
+
+    def watch_icon(self):
+        if self.closing:
+            return
+        if MAC:
+            self.start_icon()
+            return
+        self.root.after(5000,self.watch_icon)
+        thread=getattr(self,"tray_thread",None)
+        if not thread or not thread.is_alive():
+            self.ready=False
+            self.start_icon()
+        elif WINDOWS and self.icon.visible:
+            from pystray._util import win32
+            if not win32.PostMessage(self.icon._hwnd,0x808a,0,0):
+                self.ready=False
+        elif not WINDOWS:
+            icon=self.icon
+            host=has_tray()
+            docked=getattr(icon,"_systray_manager",True)
+            self.ready=bool(host and icon.visible and docked)
+            if host and icon.visible and not docked and not getattr(self,"docking",False):
+                self.docking=True
+                def redock():
+                    try:
+                        icon.visible=False
+                        if not self.closing and self.icon is icon:
+                            icon.visible=True
+                    finally:
+                        self.docking=False
+                threading.Thread(target=redock,daemon=True).start()
+        if not self.ready and self.root.state()=="withdrawn" and not getattr(self,"starting_tray",True):
+            self.root.iconify()
+        self.starting_tray=False
 
     def start_icon(self):
         if self.closing:
@@ -120,7 +154,8 @@ class Desktop:
                 icon.stop()
                 return
             icon.visible=True
-            self.ready=True
+            if not WINDOWS:
+                self.ready=bool(getattr(icon,'_systray_manager',True))
         def click(icon,item):
             self.q.put(self.restore)
         def quit_app(icon,item):
@@ -128,6 +163,24 @@ class Desktop:
         def check(icon,item):
             self.q.put(self.open_update)
         class Icon(pystray.Icon):
+            if WINDOWS:
+                def _message(icon,code,flags,**kwargs):
+                    from pystray._util import win32
+                    data=win32.NOTIFYICONDATAW(cbSize=ct.sizeof(win32.NOTIFYICONDATAW),
+                        hWnd=icon._hwnd,uID=0,uFlags=flags,**kwargs)
+                    ok=win32.Shell_NotifyIcon(code,data)
+                    if code==win32.NIM_ADD:
+                        self.ready=bool(ok) and not self.closing
+                    return ok
+
+                def repair(icon,wp,lp):
+                    from pystray._util import win32
+                    if not self.closing and icon is self.icon and icon.visible:
+                        self.ready=bool(icon._message(win32.NIM_MODIFY,0))
+                        if not self.ready:
+                            icon._show()
+                    return 0
+
             def _on_notify(icon,wparam,lparam):
                 if lparam==0x405:
                     self.q.put(self.open_update if self.available else self.restore)
@@ -148,6 +201,8 @@ class Desktop:
             pystray.MenuItem(lambda item:self.text("خروج كامل","Exit Salati"),quit_app))
         self.icon=Icon("Salati",Image.open(ASSETS/'Salati.png').convert('RGBA'),"صلاتي | Salati" if WINDOWS or MAC else "Salati",
             pystray.Menu(options) if MAC else pystray.Menu(*options()))
+        if WINDOWS:
+            self.icon._message_handlers[0x808a]=self.icon.repair
         if MAC:
             # Tk already runs the application loop that menu bar items need.
             self.icon.run_detached(setup)
@@ -164,6 +219,8 @@ class Desktop:
             self.app.close()
 
     def hide(self):
+        if not WINDOWS and not MAC and not has_tray():
+            self.ready=False
         if not self.ready:
             self.root.iconify()
             return
@@ -177,10 +234,10 @@ class Desktop:
         else:
             notify(message,self.text("صلاتي","Salati"))
     def restore(self):
-        self.app.update_next()
         self.root.deiconify()
         self.root.lift()
         self.root.focus_force()
+        self.app.update_next()
     def stop(self):
         self.closing = True
         self.counter.stop()
@@ -203,9 +260,9 @@ class Desktop:
         if self.exit_requested.is_set():
             self.app.close()
             return
+        self.root.after(250,self.pump)
         if self.event and (kernel.WaitForSingleObject(self.event,0)==0 if WINDOWS else self.event.signaled()):
             self.restore()
-        self.root.after(250,self.pump)
         while not self.closing and not self.q.empty():
             self.q.get_nowait()()
 
@@ -402,9 +459,15 @@ class Desktop:
         if seen and (silent or not self.store):
             return
         self.notified=identity
-        if self.ready and not seen:
+        summary=""
+        if self.release and self.release.notes:
+            summary=next((line.strip(" #*-") for line in self.release.notes.splitlines() if line.strip()),"")
+            if len(summary)>150:
+                summary=summary[:147]+"…"
+        message=self.status+("\n"+summary if summary else "")
+        if (self.ready or not WINDOWS) and not seen:
             try:
-                self.notify(self.status+" · "+VERSION+" →"+tag if tag else self.status)
+                self.notify(message)
                 if not self.store:
                     self.remember(notified_release=identity)
             except (RuntimeError,OSError):
@@ -413,5 +476,5 @@ class Desktop:
             if self.store:
                 if messagebox.askyesno("صلاتي",self.status+self.text("، هل تريد التحديث الآن؟"," · Update now?"),parent=self.root):
                     self.run(True)
-            elif silent and messagebox.askyesno("صلاتي",self.status+self.text("، هل تريد عرض التحديث؟"," · Show update?"),parent=self.root):
+            elif silent and messagebox.askyesno("صلاتي",message+"\n\n"+self.text("هل تريد عرض تفاصيل التحديث؟","View release details?"),parent=self.root):
                 self.open_update()

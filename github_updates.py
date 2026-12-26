@@ -89,7 +89,12 @@ class GitHubRedirect(HTTPRedirectHandler):
 
 def _get(url, accept):
     req = Request(url, headers={"User-Agent": "Salati-Windows/" + VERSION if sys.platform == "win32" else "Salati/" + VERSION, "Accept": accept})
-    return build_opener(GitHubRedirect).open(req, timeout=18)
+    handlers=[GitHubRedirect]
+    if sys.platform=="win32":
+        import ssl,truststore
+        from urllib.request import HTTPSHandler
+        handlers.append(HTTPSHandler(context=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)))
+    return build_opener(*handlers).open(req, timeout=18)
 
 
 def check(repo, *, metadata=False):

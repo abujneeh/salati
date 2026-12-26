@@ -114,11 +114,12 @@ class UpdateWindowTest(WindowTest):
         d.icon=Mock()
         d.ready=True
         self.root.withdraw()
-        release=gh.parse_release(REPO,latest(),"1.4.0")
+        release=gh.parse_release(REPO,dict(latest(),body="بطاقة سطح المكتب\nالتفاصيل"),"1.4.0")
         d.checked(release,True)
         d.checked(release,True)
         self.assertTrue(d.available)
         d.icon.notify.assert_called_once()
+        self.assertIn("بطاقة سطح المكتب", d.icon.notify.call_args.args[0])
         self.assertIn(TAG,a.update_info["text"])
         with patch.object(m.desktop.messagebox,"askyesno",return_value=False),patch.object(gh,"download") as dl:
             a.download_button.invoke()

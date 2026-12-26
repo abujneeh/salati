@@ -1,0 +1,60 @@
+name: Verify Windows and Linux packages
+on:
+  push:
+    branches: ['release/**']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env: {PYTHONUTF8: '1'}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.15'}
+      - name: Read release version
+        shell: pwsh
+        run: |
+          $version = python -c "from release_config import VERSION;print(VERSION)"
+          "RELEASE_TAG=v$version" >> $env:GITHUB_ENV
+      - name: Install build dependencies
+        shell: pwsh
+        run: |
+          python -m pip install -r requirements-build.txt
+          if ($LASTEXITCODE) { exit 1 }
+          $tools = Join-Path $env:RUNNER_TEMP 'inno.zip'
+          Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/tools.innosetup/6.7.3/tools.innosetup.6.7.3.nupkg' -OutFile $tools
+          if ((Get-FileHash $tools -Algorithm SHA256).Hash -ne 'F780898E402FF80612CC8D9FCB8C6E02932BD1CB4C900FFDAA31F9341CFB49F4') { throw 'Unexpected installer tools package' }
+          Expand-Archive -LiteralPath $tools -DestinationPath "$env:RUNNER_TEMP\inno"
+      - name: Test, bind the repository and package the source and installer
+        shell: pwsh
+        run: |
+          python build_release.py --tag "$env:RELEASE_TAG" --repo "$env:GITHUB_REPOSITORY" --iscc "$env:RUNNER_TEMP\inno\tools\ISCC.exe"
+      - uses: actions/upload-artifact@v4
+        with: {name: windows, path: 'dist/Salati-*', if-no-files-found: error}
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    env: {TZ: Asia/Riyadh}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.15'}
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb xfwm4 dbus-x11 libnotify-bin xauth
+          python -m pip install -r requirements-build.txt
+      - name: Test in X11
+        run: xvfb-run -a -s "-screen 0 1600x900x24" dbus-run-session -- sh -c 'xfwm4 >/dev/null 2>&1 & sleep 3; python -m unittest discover -v'
+      - name: Build for Linux
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          curl -fsSL -o runtime https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
+          chmod +x appimagetool
+          python build_unix.py --appimagetool "$PWD/appimagetool" --runtime "$PWD/runtime"
+      - uses: actions/upload-artifact@v4
+        with: {name: linux, path: 'dist/Salati-Linux-*', if-no-files-found: error}

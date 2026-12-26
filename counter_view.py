@@ -13,6 +13,13 @@ def caption(name,minutes,ar,remaining):
     return f"{name}  |  {h}h {m:02d}m left" if h else f"{name}  |  {m} min left"
 
 
+def pending_caption(app):
+    ar=app.language.get()=="ar"
+    if app.loading:
+        return "تحميل المواقيت…" if ar else "Loading times…"
+    return "المواقيت · إعادة المحاولة" if ar else "Retry prayer times"
+
+
 def upcoming(app):
     """Next prayer code and the text beside it, or None before times arrive."""
     item=app.next_prayer() if app.timings else None

@@ -330,14 +330,19 @@ class Counter:
     def sync(self):
         a=self.app
         prefs=a.committed
-        if not prefs["counter"] or not a.timings:
-            if self.windows:
+        if not prefs["counter"]:
+            if self.windows or self.hidden:
                 self.stop()
             return
         now=a.now_for_location()
         ar=a.language.get()=="ar"
         key=(now.date(),now.hour,now.minute,now.fold,ar,tuple(a.timings.items()),id(a.tomorrow),prefs["remaining"])
-        if key!=self.key:
+        if not a.timings:
+            from counter_view import pending_caption
+            self.dismiss()
+            self.next_code=self.key=None
+            self.text=pending_caption(a)
+        elif key!=self.key:
             if self.popup and (not self.key or key[0]!=self.key[0] or key[4:6]!=self.key[4:6]):
                 self.dismiss()
             item=a.next_prayer()
@@ -373,6 +378,7 @@ class Counter:
                 win.label=tk.Label(win,font=("Segoe UI",10,"bold"),padx=12,pady=7,cursor="hand2")
                 win.label.pack(fill="both",expand=True)
                 win.label.bind("<Button-1>",lambda e,k=h:self.show(k))
+                win.bind("<Button-1>",lambda e,k=h:self.show(k) if e.widget is self.windows.get(k) else None)
                 win.label.bind("<Enter>",lambda e,k=h:self.paint_button(k,True))
                 win.label.bind("<Leave>",lambda e,k=h:self.paint_button(k))
                 win.last=None
@@ -477,7 +483,12 @@ class Counter:
             if previous==h:
                 return
         win=self.windows.get(h)
-        if not win or not self.app.timings:
+        if not self.app.timings:
+            if not self.app.loading:
+                self.app.fetch_today()
+            self.app.desktop.restore()
+            return
+        if not win:
             return
         info,(bg,fg,accent),_=win.last
         self.open_bar=h
@@ -528,4 +539,21 @@ class Counter:
         button=bounds(user.GetParent(win.winfo_id()))
         self.place(p,flyout_position(info,button,width,height),(width,height),px(13))
         p.focus_force()
-        p.bind("<FocusOut>",lambda e:self.dismiss() if self.popup is p else None)
+        # Shell activation can take focus back during the opening click.
+        down=False
+        def outside():
+            nonlocal down
+            if self.popup is not p:
+                return
+            pressed=bool(user.GetAsyncKeyState(1)&0x8000 or user.GetAsyncKeyState(2)&0x8000)
+            if pressed and not down:
+                x,y=p.winfo_pointerxy()
+                def inside(widget):
+                    return (widget and widget.winfo_rootx()<=x<widget.winfo_rootx()+widget.winfo_width()
+                            and widget.winfo_rooty()<=y<widget.winfo_rooty()+widget.winfo_height())
+                if not inside(p) and not inside(win):
+                    self.dismiss()
+                    return
+            down=pressed
+            p.after(35,outside)
+        p.after(35,outside)

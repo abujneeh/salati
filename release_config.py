@@ -1,3 +1,3 @@
 """Build version and public GitHub repository."""
-VERSION = "1.5.3"
+VERSION = "1.5.4"
 REPOSITORY = "abujneeh/salati"

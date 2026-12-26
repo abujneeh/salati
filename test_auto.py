@@ -15,20 +15,29 @@ class LocationTests(unittest.TestCase):
   self.addCleanup(lambda:[self.root.after_cancel(x) for x in self.root.tk.splitlist(self.root.tk.call("after","info"))])
   self.errors=[]
   self.root.report_callback_exception=lambda *e:self.errors.append(str(e))
- def wait(self):
-  self.root.after(600,self.root.quit)
+ def wait(self,app):
+  # Wait for the asynchronous location lookup, including the consent retry.
+  deadline=self.root.after(8000,self.root.quit)
+  def poll():
+   if app.locating or (app.auto_place.get() and not app.loc_seq):
+    self.root.after(40,poll)
+   else:
+    self.root.quit()
+  self.root.after(220,poll)
   self.root.mainloop()
+  self.root.after_cancel(deadline)
+  self.assertFalse(app.locating)
   self.assertFalse(self.errors)
  def test_denied(self):
   with patch.object(m.PrayerDesk,'ask_ip',return_value=False):
-   app=m.PrayerDesk(self.root);self.wait()
+   app=m.PrayerDesk(self.root);self.wait(app)
    self.ip.assert_not_called()
    self.assertEqual(app.current_page,'settings')
    self.assertFalse(app.timings)
    self.assertFalse(app.city_api())
  def test_manual(self):
   m.save_settings(dict(city='Jeddah',country='Saudi Arabia',auto_location=True,ip_location=True))
-  app=m.PrayerDesk(self.root);self.wait()
+  app=m.PrayerDesk(self.root);self.wait(app)
   self.assertTrue(app.loc_error)
   self.assertEqual(app.city_api(),'Jeddah')
   app.country.set('Japan');app.update_city_options(True);app.city.set('Tokyo');app.refresh()
@@ -38,7 +47,7 @@ class LocationTests(unittest.TestCase):
   self.ip.side_effect=None
   self.ip.return_value=(21.49,39.18,'SA','Jeddah')
   with patch.object(m.PrayerDesk,'ask_ip',return_value=True):
-   app=m.PrayerDesk(self.root);self.wait()
+   app=m.PrayerDesk(self.root);self.wait(app)
   self.ip.assert_called_once()
   saved=m.load_settings()
   self.assertEqual((saved['city'],saved['country'],saved['location_source']),('Jeddah','Saudi Arabia','ip'))
@@ -57,7 +66,7 @@ class LocationTests(unittest.TestCase):
    result=a.detect(True);self.ip.assert_not_called();self.assertEqual(result['location_source'],'windows')
  def test_existing(self):
   m.save_settings(dict(city='London',country='United Kingdom'))
-  app=m.PrayerDesk(self.root);self.wait()
+  app=m.PrayerDesk(self.root);self.wait(app)
   self.assertFalse(app.auto_place.get())
   self.ip.assert_not_called()
 if __name__=='__main__':unittest.main()

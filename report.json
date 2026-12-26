@@ -1,0 +1,53 @@
+{
+ "times": {
+  "Fajr": "05:37",
+  "Dhuhr": "12:24",
+  "Asr": "15:28",
+  "Maghrib": "17:49",
+  "Isha": "19:19"
+ },
+ "tray_ready": true,
+ "counter": [
+  "الفجر  |  باقي 6 د",
+  true
+ ],
+ "screen": [
+  1600,
+  900
+ ],
+ "font": "Vazirmatn",
+ "tk": "8.6.12",
+ "search": [
+  "محايل عسير",
+  "أبها",
+  "خميس مشيط",
+  "بيشة"
+ ],
+ "picked": [
+  "القنفذة",
+  "Al Qunfudhah"
+ ],
+ "counter_in_full_screen": [
+  "الفجر  |  باقي 6 د",
+  false
+ ],
+ "counter_with_start_menu": [
+  "الفجر  |  باقي 5 د",
+  true
+ ],
+ "counter_in_full_screen_again": [
+  "الفجر  |  باقي 5 د",
+  false
+ ],
+ "counter_after_full_screen": [
+  "الفجر  |  باقي 5 د",
+  true
+ ],
+ "hidden_state": "withdrawn",
+ "counter_when_hidden": [
+  "الفجر  |  باقي 5 د",
+  true
+ ],
+ "state_after_second_launch": "normal",
+ "errors": []
+}

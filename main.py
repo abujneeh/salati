@@ -1626,7 +1626,10 @@ class PrayerDesk:
         def work():
             try:result=auto_location.detect(allow,ip_only)
             except Exception:result=None
-            if not self.closing:self.root.after(0,lambda:finish(result))
+            while not self.closing and seq==self.loc_seq:
+                try:return self.root.after(0,lambda:finish(result))
+                except RuntimeError:time.sleep(.1)  # the window is not running yet
+                except TclError:return
         def finish(result):
             if seq!=self.loc_seq or self.closing:return
             self.locating=False

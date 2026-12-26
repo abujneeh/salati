@@ -62,6 +62,9 @@ class ArabicTextTest(unittest.TestCase):
         self.assertEqual(ui_compat.join_letters("سلام"), "\ufeb3\ufefc\ufee1")
         self.assertEqual(ui_compat.join_letters("Salati 1.5"), "Salati 1.5")
         self.assertEqual(ui_compat.join_letters("صلِّ")[0], "\ufebb")
+
+    @unittest.skipUnless(ui_compat.LINUX, "the Mac orders Arabic by itself")
+    def test_order(self):
         self.assertEqual(ui_compat.visual("باقي 1:16")[:4], "1:16")
 
 

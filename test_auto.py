@@ -1,5 +1,5 @@
 from unittest.mock import patch
-import unittest,tempfile
+import unittest,tempfile,threading
 import main as m
 import auto_location as a
 from pathlib import Path
@@ -16,8 +16,15 @@ class LocationTests(unittest.TestCase):
   self.errors=[]
   self.root.report_callback_exception=lambda *e:self.errors.append(str(e))
  def wait(self):
-  self.root.after(600,self.root.quit)
+  quiet=[0]
+  def look():
+   busy=any(t.name=='SalatiLocation' for t in threading.enumerate())
+   quiet[0]=0 if busy else quiet[0]+1
+   self.root.quit() if quiet[0]>5 else self.root.after(100,look)
+  self.root.after(100,look)
+  guard=self.root.after(20000,self.root.quit)
   self.root.mainloop()
+  self.root.after_cancel(guard)
   self.assertFalse(self.errors)
  def test_denied(self):
   with patch.object(m.PrayerDesk,'ask_ip',return_value=False):
